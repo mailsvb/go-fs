@@ -406,6 +406,9 @@ type sessionView struct {
 	// Disks is the link to the Disks page, empty while there is no disks
 	// folder and for everyone but an admin account signed in with a session.
 	Disks string
+	// Radio is the link to the Radio page, empty for everyone but an
+	// account signed in with a session that may read a radio repository.
+	Radio string
 	// Page is the name of the page the header is on, which is what its menu
 	// is labelled with, and Files the link back to the listing from a page
 	// that is not it.

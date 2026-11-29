@@ -251,11 +251,6 @@ func (d Describer) Item(item Item) BaseItem {
 		b.NormalizationGain = v.Gain
 		b.AlbumNormalizationGain = cmp.Or(v.AlbumGain, v.Album.Gain)
 		b.MediaSources = []MediaSource{d.MediaSource(v)}
-		if v.Station != nil {
-			// a stream has no end, and no file to keep
-			b.CanDownload = false
-			b.LocationType = "Remote"
-		}
 	}
 	return b
 }
@@ -289,16 +284,6 @@ func (d Describer) UserData(item Item) UserData {
 
 // MediaSource describes the file of a track, which is played as it is.
 func (d Describer) MediaSource(t *Track) MediaSource {
-	if t.Station != nil {
-		codec := strings.TrimPrefix(t.Station.Ext, ".")
-		return MediaSource{
-			Protocol: "Http", ID: t.ID, Type: "Default", Container: codec, Name: t.Name,
-			Path: t.Name + t.Station.Ext, IsRemote: true, ETag: tagOf(t.ID, t.ModTime),
-			SupportsDirectStream: true, SupportsDirectPlay: true, IsInfiniteStream: true,
-			MediaAttachments: []any{}, Formats: []string{},
-			MediaStreams: []MediaStream{{Codec: codec, Type: "Audio", IsDefault: true, DisplayTitle: codec}},
-		}
-	}
 	layout := ""
 	switch t.Channels {
 	case 1:
@@ -319,11 +304,8 @@ func (d Describer) MediaSource(t *Track) MediaSource {
 }
 
 // container is the container of a track as Jellyfin names it, which calls
-// an Opus file Ogg, as it is; a station's is what its stream is played as.
+// an Opus file Ogg, as it is.
 func container(t *Track) string {
-	if t.Station != nil {
-		return strings.TrimPrefix(t.Station.Ext, ".")
-	}
 	if t.Container == "opus" {
 		return "ogg"
 	}

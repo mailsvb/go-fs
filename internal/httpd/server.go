@@ -534,6 +534,15 @@ func (s *Server) Start(ctx context.Context) error {
 		defer s.wg.Done()
 		s.runCleanup(ctx)
 	}()
+	// the speakers are searched for in the background, so that no request
+	// waits for a search; see sonos_discovery.go
+	if sonosInBackground {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.runSonosDiscovery(ctx)
+		}()
+	}
 	return nil
 }
 
@@ -733,6 +742,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// and the Radio page, which keeps the stations of the radio
+	// repositories whether or not the files are served
+	if action := radioPageAction(r); action != "" {
+		s.handleRadio(set, w, r, action)
+		return
+	}
+
 	// and the Profile page and the password change, which any account with
 	// a password may reach, whatever else it may
 	if action := profileAction(r); action != "" {
@@ -745,6 +761,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// resolved against the served folder
 	if set.registry != nil && isRegistryPath(r.URL.Path) {
 		s.handleRegistry(set, w, r)
+		return
+	}
+
+	// the go-fs card of Home Assistant and its API are below /.go-fs/ha/,
+	// and decide for themselves who may use them: the card is code anyone
+	// may load, the API takes a bearer token that sets allowHomeAssistant
+	if s.haPath(r.URL.Path) {
+		s.handleHomeAssistant(set, w, r)
 		return
 	}
 

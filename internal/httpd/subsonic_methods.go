@@ -118,15 +118,10 @@ func init() {
 		},
 		"createBookmark": func(q *subsonicRequest) { q.reply(q.ok()) },
 		"deleteBookmark": func(q *subsonicRequest) { q.reply(q.ok()) },
+		// the stations are kept by a radio repository, which the Radio
+		// page and Home Assistant play, and not by a music library
 		"getInternetRadioStations": func(q *subsonicRequest) {
-			stations := &subsonic.InternetRadioStations{}
-			for _, l := range q.stations {
-				for _, t := range l.Tracks {
-					stations.Station = append(stations.Station, subsonic.InternetRadioStation{
-						ID: t.ID, Name: t.Name, StreamURL: t.Station.URL})
-				}
-			}
-			q.reply(with(q, func(r *subsonic.Response) { r.InternetRadioStations = stations }))
+			q.reply(with(q, func(r *subsonic.Response) { r.InternetRadioStations = &subsonic.InternetRadioStations{} }))
 		},
 		"getPodcasts": func(q *subsonicRequest) {
 			q.reply(with(q, func(r *subsonic.Response) { r.Podcasts = &subsonic.Empty{} }))

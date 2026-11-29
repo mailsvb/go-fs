@@ -16,7 +16,8 @@ import (
 
 // The package repositories are edited in a dialog, as the remote servers are:
 // it asks for the kind, the folder, the key and how many versions to keep, and
-// for an F-Droid repository what the app shows of it, and
+// for an F-Droid repository what the app shows of it, and for a music or a
+// radio repository whether Home Assistant may browse it, and
 // the repository is written into the file at once, with nothing else of the
 // page, once the file it would make is one go-fs starts with. The folder is
 // made when it is not there yet.
@@ -39,7 +40,9 @@ type repositoryJSON struct {
 	Title        string `json:"title"`
 	Description  string `json:"description"`
 	Icon         string `json:"icon"`
-	Radio        bool   `json:"radio"`
+	// HomeAssistant lets Home Assistant browse a jellyfin, a subsonic or a
+	// radio repository.
+	HomeAssistant bool `json:"homeAssistant"`
 }
 
 // repositorySaveBody stores a repository.
@@ -107,14 +110,14 @@ func (h *Handler) handleRepositorySave(w http.ResponseWriter, r *http.Request) {
 
 	posted := body.Repository
 	repo := config.Repository{
-		Name:         strings.TrimSpace(posted.Name),
-		Type:         strings.TrimSpace(posted.Type),
-		SigningKey:   strings.TrimSpace(posted.SigningKey),
-		Keep:         posted.Keep,
-		PollInterval: posted.PollInterval,
-		Title:        strings.TrimSpace(posted.Title),
-		Description:  strings.TrimSpace(posted.Description),
-		Radio:        posted.Radio && config.IsMusicType(strings.TrimSpace(posted.Type)),
+		Name:          strings.TrimSpace(posted.Name),
+		Type:          strings.TrimSpace(posted.Type),
+		SigningKey:    strings.TrimSpace(posted.SigningKey),
+		Keep:          posted.Keep,
+		PollInterval:  posted.PollInterval,
+		Title:         strings.TrimSpace(posted.Title),
+		Description:   strings.TrimSpace(posted.Description),
+		HomeAssistant: posted.HomeAssistant && config.IsMediaType(strings.TrimSpace(posted.Type)),
 	}
 	if repo.Name == "" {
 		http.Error(w, "name the repository", http.StatusBadRequest)

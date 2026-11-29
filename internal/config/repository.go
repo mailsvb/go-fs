@@ -25,7 +25,8 @@ type Repository struct {
 	Name string `toml:"name"`
 	// Type is the kind of repository: rpm, for zypper and dnf, fdroid, for
 	// the F-Droid app on Android, jellyfin, a music library Jellyfin clients
-	// browse and play, or subsonic, one OpenSubsonic clients do.
+	// browse and play, subsonic, one OpenSubsonic clients do, or radio, the
+	// internet radio stations the Radio page keeps.
 	Type string `toml:"type"`
 	// Folder is where the repository is, a folder of general.baseFolderFiles
 	// as the file listing shows it, such as /rpm/go-fs. It has to exist.
@@ -53,9 +54,10 @@ type Repository struct {
 	// fdroid repository has to have one, ending in /repo, which is the
 	// address the client is given and the index names.
 	URL string `toml:"url,omitempty"`
-	// Title is the name the F-Droid app shows of an fdroid repository, or
-	// the name of the library music clients show of a jellyfin or a subsonic
-	// one; the name when not set.
+	// Title is the name the F-Droid app shows of an fdroid repository, the
+	// name of the library music clients show of a jellyfin or a subsonic
+	// one, or what the Radio page and Home Assistant show of a radio one;
+	// the name when not set.
 	Title string `toml:"title,omitempty"`
 	// Description is the text the F-Droid app shows of an fdroid
 	// repository.
@@ -63,15 +65,12 @@ type Repository struct {
 	// Icon is the image the F-Droid app shows of an fdroid repository, a
 	// file in its folder by its path in it, such as /icon.png.
 	Icon string `toml:"icon,omitempty"`
-	// Radio has a jellyfin or a subsonic repository list the station files
-	// in its folder, .m3u, .m3u8, .pls or .strm playlists that each name the
-	// stream of an internet radio station, as a library of their own named
-	// Radio, in folders as albums: Jellyfin clients and Home Assistant
-	// browse and play them as tracks, OpenSubsonic clients as internet
-	// radio stations. An image beside a station file with its name, such
-	// as "1LIVE.png" beside "1LIVE.m3u", is its logo. A client is sent to
-	// the stream itself, which go-fs never connects to. False when not set.
-	Radio bool `toml:"radio,omitempty"`
+	// HomeAssistant lets Home Assistant browse and play the repository
+	// through the go-fs card, with a bearer token that sets
+	// allowHomeAssistant: the stations of a radio repository, the artists,
+	// albums and tracks of a jellyfin or a subsonic one. False when not set,
+	// and for a repository of any other type.
+	HomeAssistant bool `toml:"homeAssistant,omitempty"`
 }
 
 // DisplayName is the name a client shows of the repository.
@@ -119,10 +118,22 @@ const RepositoryTypeJellyfin = "jellyfin"
 // browse and play over the HTTP server.
 const RepositoryTypeSubsonic = "subsonic"
 
+// RepositoryTypeRadio is a folder of internet radio stations, one station
+// file each, which the Radio page adds, edits and removes, and Home
+// Assistant plays on Sonos speakers.
+const RepositoryTypeRadio = "radio"
+
 // IsMusicType reports whether a repository of type typ is a music library,
 // which keeps its index in memory and writes nothing into its folder.
 func IsMusicType(typ string) bool {
 	return typ == RepositoryTypeJellyfin || typ == RepositoryTypeSubsonic
+}
+
+// IsMediaType reports whether a repository of type typ is music or radio:
+// it signs nothing, removes nothing, and Home Assistant may be let browse
+// it.
+func IsMediaType(typ string) bool {
+	return IsMusicType(typ) || typ == RepositoryTypeRadio
 }
 
 // RepositoryTypes are the kinds a repository may be. Another one is added
@@ -132,6 +143,7 @@ var RepositoryTypes = []RepositoryType{
 	{ID: RepositoryTypeFDroid, Label: "F-Droid (Android)"},
 	{ID: RepositoryTypeJellyfin, Label: "Jellyfin (music)"},
 	{ID: RepositoryTypeSubsonic, Label: "OpenSubsonic (music)"},
+	{ID: RepositoryTypeRadio, Label: "Radio (internet radio stations)"},
 }
 
 // UsableRepositories are the repositories of the file the binary can keep:
@@ -147,9 +159,10 @@ func (c Config) UsableRepositories() []Repository {
 }
 
 // NeedsSigningKey reports whether a repository of type typ signs, and has to
-// have a signingKey: a music library writes nothing a client checks.
+// have a signingKey: a music library or a radio one writes nothing a client
+// checks.
 func NeedsSigningKey(typ string) bool {
-	return !IsMusicType(typ)
+	return !IsMediaType(typ)
 }
 
 // SigningKeyKind is the kind of key material a repository of type typ signs
@@ -158,10 +171,35 @@ func SigningKeyKind(typ string) string {
 	switch typ {
 	case RepositoryTypeFDroid:
 		return KindJARKey
-	case RepositoryTypeJellyfin, RepositoryTypeSubsonic:
+	case RepositoryTypeJellyfin, RepositoryTypeSubsonic, RepositoryTypeRadio:
 		return ""
 	}
 	return KindPGPKey
+}
+
+// MediaSource is a radio, a jellyfin or a subsonic repository as the HTTP
+// server sees it: the Radio page keeps the stations of a radio one, and Home
+// Assistant browses those that set homeAssistant.
+type MediaSource struct {
+	Name   string
+	Type   string
+	Title  string
+	Folder string
+	// HomeAssistant lets Home Assistant browse it.
+	HomeAssistant bool
+}
+
+// MediaSources are the radio, jellyfin and subsonic repositories the binary
+// keeps, in the order of the file.
+func (c Config) MediaSources() []MediaSource {
+	var sources []MediaSource
+	for _, repo := range c.UsableRepositories() {
+		if IsMediaType(repo.Type) {
+			sources = append(sources, MediaSource{Name: repo.Name, Type: repo.Type, Title: repo.DisplayName(),
+				Folder: repo.Folder, HomeAssistant: repo.HomeAssistant})
+		}
+	}
+	return sources
 }
 
 // JellyfinFolders are the folders of the jellyfin repositories the binary
@@ -332,8 +370,10 @@ func (c Config) validateRepositories() error {
 		}
 		for k, other := range folders {
 			// a jellyfin and a subsonic library write nothing into their
-			// folders, so one folder serves both kinds of client
-			shared := IsMusicType(repo.Type) && IsMusicType(other.typ) && repo.Type != other.typ
+			// folders, so one folder serves both kinds of client; and the
+			// station files of a radio repository are no music, so its
+			// stations may be kept beside the music
+			shared := IsMediaType(repo.Type) && IsMediaType(other.typ) && repo.Type != other.typ
 			if !shared && overlaps(comparablePath(onDisk), comparablePath(other.onDisk)) {
 				return fmt.Errorf("%s: folder %q overlaps the folder of repositories[%d]", where, folder, k)
 			}
@@ -380,8 +420,8 @@ const maxTitle = 50
 // that a repository of another type sets none of it.
 func (r Repository) validateFDroid() error {
 	if r.Type != RepositoryTypeFDroid {
-		if r.Title != "" && !IsMusicType(r.Type) {
-			return errors.New("title is for an fdroid, a jellyfin or a subsonic repository only")
+		if r.Title != "" && !IsMediaType(r.Type) {
+			return errors.New("title is for an fdroid, a jellyfin, a subsonic or a radio repository only")
 		}
 		for key, value := range map[string]string{"description": r.Description, "icon": r.Icon} {
 			if value != "" {
@@ -417,12 +457,13 @@ func (r Repository) validateFDroid() error {
 	return nil
 }
 
-// validateMusic checks what is particular to a jellyfin or a subsonic
-// repository: its files are music, of which there are no versions to remove.
+// validateMusic checks what is particular to a jellyfin, a subsonic or a
+// radio repository: its files are music or stations, of which there are no
+// versions to remove.
 func (r Repository) validateMusic() error {
-	if !IsMusicType(r.Type) {
-		if r.Radio {
-			return errors.New("radio is for a jellyfin or a subsonic repository only")
+	if !IsMediaType(r.Type) {
+		if r.HomeAssistant {
+			return errors.New("homeAssistant is for a jellyfin, a subsonic or a radio repository only")
 		}
 		return nil
 	}

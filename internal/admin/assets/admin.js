@@ -1185,10 +1185,13 @@ function repositoryView(record, view) {
     let text;
     if (record.type === "jellyfin" || record.type === "subsonic") {
       text = status.built
-        ? count(status.packages - (status.stations || 0), "track", "tracks") + " on " + count(status.albums || 0, "album", "albums")
-          + (status.stations ? ", " + count(status.stations, "radio station", "radio stations") : "")
+        ? count(status.packages, "track", "tracks") + " on " + count(status.albums || 0, "album", "albums")
           + ", library built " + when(status.built) + "."
         : "The library is not built yet.";
+    } else if (record.type === "radio") {
+      text = status.checked
+        ? count(status.stations || 0, "radio station", "radio stations") + ", kept on the Radio page."
+        : "The folder has not been looked at yet.";
     } else {
       text = status.built
         ? count(status.packages, "package", "packages") + ", metadata written " + when(status.built) + "."
@@ -1356,7 +1359,9 @@ const repositoryDialog = (() => {
     }[type] || "https://files.example.com/rpm/go-fs, for the .repo file";
     field("title").placeholder = type === "jellyfin" || type === "subsonic"
       ? "the name clients show of the library; the name when empty"
-      : "the name the F-Droid app shows; the name when empty";
+      : type === "radio"
+        ? "the name the Radio page and Home Assistant show; the name when empty"
+        : "the name the F-Droid app shows; the name when empty";
     field("url").required = type === "fdroid";
     if (key !== "") return;
     const view = record ? repositoryViews[storedRepositories.get(record)] : null;
@@ -1414,6 +1419,7 @@ const repositoryDialog = (() => {
     tell("Saving…");
     const type = field("type").value;
     const music = type === "jellyfin" || type === "subsonic";
+    const media = music || type === "radio";
     try {
       const result = await post("?go-fs=admin-repository-save", {
         was: record ? storedRepositories.get(record) || "" : "",
@@ -1421,14 +1427,14 @@ const repositoryDialog = (() => {
           name: field("name").value.trim(),
           type: field("type").value,
           folder: field("folder").value.trim(),
-          signingKey: music ? "" : key,
-          keep: music ? 0 : Number(field("keep").value) || 0,
+          signingKey: media ? "" : key,
+          keep: media ? 0 : Number(field("keep").value) || 0,
           pollInterval: Number(field("pollInterval").value) || 0,
           url: field("url").value.trim(),
-          title: type === "fdroid" || music ? field("title").value.trim() : "",
+          title: type === "fdroid" || media ? field("title").value.trim() : "",
           description: type === "fdroid" ? field("description").value.trim() : "",
           icon: type === "fdroid" ? field("icon").value.trim() : "",
-          radio: music && field("radio").checked,
+          homeAssistant: media && field("homeAssistant").checked,
         },
       });
       working(false);
@@ -1471,7 +1477,7 @@ const repositoryDialog = (() => {
     field("title").value = from.title || "";
     field("description").value = from.description || "";
     field("icon").value = from.icon || "";
-    field("radio").checked = !!from.radio;
+    field("homeAssistant").checked = !!from.homeAssistant;
     showType();
     tell("");
     working(false);

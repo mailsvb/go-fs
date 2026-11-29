@@ -66,10 +66,17 @@ const (
 
 // sonosSession is a queue that a group plays.
 type sonosSession struct {
-	id      string
-	owner   string
-	folder  string // virtual, with its trailing slash
-	files   []string
+	id     string
+	owner  string
+	folder string // virtual, with its trailing slash
+	// files are the queue, paths below folder; a queue of Home Assistant
+	// may hold files of its subfolders, the tracks of an album on two
+	// discs, say.
+	files []string
+	// ha is the repository Home Assistant played the queue from, whose
+	// rules decide what may be played rather than the owner's paths; ""
+	// for a queue of the listing or of a token that sets allowSonos.
+	ha      string
 	started time.Time
 	cancel  context.CancelFunc
 	// wake has the session look at what it was told at once, rather than
@@ -292,7 +299,7 @@ func sonosQueue(cred credential, target string, files []string) ([]string, int, 
 
 // sonosStartSession has the session of a queue follow a group, which was
 // just told to play the file at index.
-func (s *Server) sonosStartSession(owner, folder string, files []string, index int, group sonos.Group, title string) (*sonosSession, error) {
+func (s *Server) sonosStartSession(owner, folder string, files []string, index int, group sonos.Group, title, ha string) (*sonosSession, error) {
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, err
@@ -300,7 +307,7 @@ func (s *Server) sonosStartSession(owner, folder string, files []string, index i
 	// what the session asks the speakers is traced to the server's log
 	ctx, cancel := context.WithCancel(logging.WithLogger(context.Background(), s.log))
 	ss := &sonosSession{
-		id: hex.EncodeToString(raw), owner: owner, folder: folder, files: files,
+		id: hex.EncodeToString(raw), owner: owner, folder: folder, files: files, ha: ha,
 		started: time.Now(), cancel: cancel,
 		wake: make(chan struct{}, 1), exited: make(chan struct{}),
 		index: index, group: group, title: title, state: sessionPlaying, skipTo: -1,
@@ -396,7 +403,7 @@ func (s *Server) sonosTell(ctx context.Context, ss *sonosSession) bool {
 			ss.finish(sessionStopped, "Playing on Sonos was switched off.")
 			return false
 		}
-		if user := sonosOwner(set, ss.owner); user == nil || !fetchGranted(user, virtual, actRead) {
+		if !s.sessionMayPlay(set, ss, virtual) {
 			ss.finish(sessionStopped, "The account may no longer play "+name+".")
 			return false
 		}
@@ -432,6 +439,17 @@ func (s *Server) sonosTell(ctx context.Context, ss *sonosSession) bool {
 		s.log.Debug("http sonos session plays", "file", virtual, "room", group.Coordinator.Room)
 		return true
 	}
+}
+
+// sessionMayPlay reports whether the owner of a session may still have the
+// file at virtual played: as the account or the token may read it, or, for
+// a queue of Home Assistant, as the token may use the repository.
+func (s *Server) sessionMayPlay(set *settings, ss *sonosSession, virtual string) bool {
+	if ss.ha != "" {
+		return s.haMayPlay(set, ss.owner, ss.ha, virtual)
+	}
+	user := sonosOwner(set, ss.owner)
+	return user != nil && fetchGranted(user, virtual, actRead)
 }
 
 // sonosOwner is the account or the bearer token a session plays for, as it

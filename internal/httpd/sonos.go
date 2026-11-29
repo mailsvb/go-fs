@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/mailsvb/go-fs/internal/audio"
-	"github.com/mailsvb/go-fs/internal/config"
 	"github.com/mailsvb/go-fs/internal/logging"
 	"github.com/mailsvb/go-fs/internal/sonos"
 	"github.com/mailsvb/go-fs/internal/vfs"
@@ -65,9 +64,6 @@ const (
 	sonosLinkLifetime = 12 * time.Hour
 	// sonosSearchTime is how long a search waits for the speakers to answer.
 	sonosSearchTime = 2 * time.Second
-	// sonosFresh is how long the groups found are believed before the next
-	// dialog searches again.
-	sonosFresh = 30 * time.Second
 	// sonosCallTime bounds the calls a request makes to the speakers.
 	sonosCallTime = 15 * time.Second
 	// sonosJoinTime bounds the call that has one speaker join a group, so
@@ -93,50 +89,6 @@ func sonosAction(r *http.Request) bool {
 // sonosOn reports whether the listing offers Play on Sonos at all.
 func sonosOn(set *settings) bool { return set.cfg.Sonos }
 
-// sonosState is the speakers the last search found, grouped.
-type sonosState struct {
-	// search lets one search run at a time; a request that comes while one
-	// runs waits for it and takes what it found.
-	search sync.Mutex
-
-	// wait is how long a search waits for answers, sonosSearchTime but in
-	// a test.
-	wait time.Duration
-
-	// pollEvery, pollNear and startLimit stand in for sonosPollEvery,
-	// sonosPollNear and sonosStartLimit in a test.
-	pollEvery, pollNear, startLimit time.Duration
-
-	// sessions are the queues groups play; see sonos_session.go.
-	sessions sonosSessions
-
-	mu       sync.Mutex
-	client   *sonos.Client
-	groups   []sonos.Group
-	found    time.Time
-	speakers []string // the http.services.sonosSpeakers the groups were found with
-}
-
-func (st *sonosState) clientOf() *sonos.Client {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.client == nil {
-		st.client = sonos.New()
-	}
-	return st.client
-}
-
-// cached is the groups the last search found, while they are fresh and the
-// speakers the configuration names are those they were found with.
-func (st *sonosState) cached(speakers []string) ([]sonos.Group, bool) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.found.IsZero() || time.Since(st.found) > sonosFresh || !slices.Equal(st.speakers, speakers) {
-		return nil, false
-	}
-	return st.groups, true
-}
-
 // merge has the cache know that the speakers of joined play in group now, so
 // that the dialog lists the groups as they are before the speakers' own state
 // says so, which takes them a moment.
@@ -160,19 +112,19 @@ func (st *sonosState) merge(group sonos.Group) {
 			kept = append(kept, g)
 		default:
 			// the coordinator left; another speaker leads what is left, and
-			// which one only the speakers know: the next search says
-			st.found = time.Time{}
+			// which one only the speakers know: the next request asks them
+			st.topology = time.Time{}
 		}
 	}
 	st.groups = kept
 }
 
-// forget has the next request search for the groups again, which speakers
-// told to leave theirs changed in ways only they know.
+// forget has the next request ask the speakers how they are grouped, which
+// speakers told to leave theirs changed in ways only they know.
 func (st *sonosState) forget() {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.found = time.Time{}
+	st.topology = time.Time{}
 }
 
 // split has the cache know that every speaker of the group plays on its own,
@@ -205,64 +157,6 @@ func (st *sonosState) split(group sonos.Group, left []string) {
 // groupHas reports whether a speaker plays in the group.
 func groupHas(g sonos.Group, uuid string) bool {
 	return slices.ContainsFunc(g.Members, func(m sonos.Player) bool { return m.UUID == uuid })
-}
-
-// sonosGroups is the groups of speakers: those found a moment ago, or
-// those a search finds now. fresh searches whatever was found before.
-func (s *Server) sonosGroups(ctx context.Context, set *settings, fresh bool) ([]sonos.Group, error) {
-	st := &s.sonos
-	if !fresh {
-		if groups, ok := st.cached(set.cfg.SonosSpeakers); ok {
-			return groups, nil
-		}
-	}
-	st.search.Lock()
-	defer st.search.Unlock()
-	// a search that ran while this one waited is as fresh as it gets
-	if groups, ok := st.cached(set.cfg.SonosSpeakers); ok && (!fresh || time.Since(st.found) < time.Second) {
-		return groups, nil
-	}
-	client := st.clientOf()
-	wait := st.wait
-	if wait == 0 {
-		wait = sonosSearchTime
-	}
-	players, searchErr := client.Discover(ctx, wait)
-	if searchErr != nil {
-		s.log.Warn("http sonos search failed", "error", searchErr)
-	}
-	for _, raw := range set.cfg.SonosSpeakers {
-		host, err := config.SonosSpeaker(raw)
-		if err != nil {
-			continue
-		}
-		p, err := client.Probe(ctx, host)
-		if err != nil {
-			s.log.Info("http sonos speaker of http.services.sonosSpeakers does not answer", "speaker", raw, "error", err)
-			continue
-		}
-		if !slices.ContainsFunc(players, func(q sonos.Player) bool { return q.UUID == p.UUID }) {
-			players = append(players, p)
-		}
-	}
-	if len(players) == 0 && searchErr == nil {
-		// no speaker answered the search: multicast may not reach them, or
-		// a firewall drops their answers
-		players = client.Sweep(ctx)
-		s.log.Debug("http sonos search found no speaker, tried the port on the network", "speakers", len(players))
-	}
-	if len(players) == 0 && searchErr != nil {
-		return nil, searchErr
-	}
-	groups, err := client.Groups(ctx, players)
-	if err != nil {
-		return nil, err
-	}
-	s.log.Debug("http sonos speakers found", "speakers", len(players), "groups", len(groups))
-	st.mu.Lock()
-	st.groups, st.found, st.speakers = groups, time.Now(), slices.Clone(set.cfg.SonosSpeakers)
-	st.mu.Unlock()
-	return groups, nil
 }
 
 // sonosGroup is the group whose coordinator has the id, searching again
@@ -659,7 +553,7 @@ func (s *Server) sonosPlay(ctx context.Context, set *settings, w http.ResponseWr
 		s.sonosFailed(w, group, "play", err)
 		return
 	}
-	session, err := s.sonosStartSession(cred.user.name, path.Dir(target.Virtual)+"/", queue, index, group, track.Title)
+	session, err := s.sonosStartSession(cred.user.name, path.Dir(target.Virtual)+"/", queue, index, group, track.Title, "")
 	if err != nil {
 		http.Error(w, "Server Error", http.StatusInternalServerError)
 		return
