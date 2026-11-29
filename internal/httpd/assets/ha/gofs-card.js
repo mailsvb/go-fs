@@ -15,10 +15,12 @@
 // default_speaker and ignore_speakers name rooms, a list or one name, and
 // take * for any characters and ? for one, whatever their case.
 //
-// Speakers shows every group of Sonos speakers go-fs found, with what it
-// plays, and controls it: play and pause, the previous and the next file of
-// a queue go-fs plays, stop, the volume and the mute of the group and of
-// each room, and grouping the rooms. Each radio, jellyfin and subsonic
+// Speakers controls one group of Sonos speakers, picked above it where
+// there are several: what it plays, with the logo or the cover, play and
+// pause, the previous and the next file of a queue go-fs plays, and a volume
+// that sets every room of the group to the same. Below it are all rooms, each
+// with its own volume and mute; ticking one has it join the group, and
+// unticking it has it leave. Each radio, jellyfin and subsonic
 // repository that sets homeAssistant has a tab of its own: a station, a
 // track, an album or an artist chosen plays on the rooms chosen at the top,
 // grouped for it.
@@ -78,6 +80,10 @@ const ICONS = {
   ungroup: "M19 13H5v-2h14v2z",
   plus: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z",
   leave: "M10.09 15.59 11.5 17l5-5-5-5-1.41 1.41L12.67 11H3v2h9.67l-2.58 2.59zM19 3H5a2 2 0 0 0-2 2v4h2V5h14v14H5v-4H3v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z",
+  "volume-down": "M3 9h4l5-5v16l-5-5H3V9m11 2h8v2h-8v-2z",
+  "volume-up": "M3 9h4l5-5v16l-5-5H3V9m11 2h3V8h2v3h3v2h-3v3h-2v-3h-3v-2z",
+  ticked: "M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2m-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z",
+  unticked: "M12 20a8 8 0 1 1 0-16 8 8 0 0 1 0 16m0-18a10 10 0 1 0 0 20 10 10 0 0 0 0-20z",
   search: "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
 };
 
@@ -108,27 +114,57 @@ button.text { border: 1px solid var(--divider-color); border-radius: 16px; paddi
 button.text:hover { border-color: var(--primary-color); }
 button.text.on { border-color: var(--primary-color); color: var(--primary-color);
   background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
-.group { border: 1px solid var(--divider-color); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
-.group .top { display: flex; align-items: center; gap: 12px; }
 .art { flex: none; width: 56px; height: 56px; border-radius: 8px; object-fit: cover; display: flex; align-items: center;
   justify-content: center; background: var(--secondary-background-color); color: var(--secondary-text-color); }
 .art svg { width: 28px; height: 28px; fill: currentColor; }
-.what { flex: 1; min-width: 0; }
-.what .name { font-weight: 500; color: var(--primary-text-color); }
-.what .title, .what .sub { color: var(--secondary-text-color); font-size: 0.9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.controls { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: 8px; }
+.chips { margin-bottom: 12px; }
+.chips button .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-left: 6px; vertical-align: middle;
+  background: currentColor; }
+.hero { display: flex; justify-content: center; margin: 4px 0 12px; }
+.hero img, .hero .icon-art { width: min(200px, 60%); aspect-ratio: 1; object-fit: contain; border-radius: 12px; }
+.hero .icon-art { display: flex; align-items: center; justify-content: center; background: var(--secondary-background-color);
+  color: var(--secondary-text-color); }
+.hero .icon-art svg { width: 45%; height: 45%; fill: currentColor; }
+.what { text-align: center; min-width: 0; }
+.what .name { color: var(--secondary-text-color); font-size: 0.85em; }
+.what .title { font-weight: 500; font-size: 1.05em; color: var(--primary-text-color); }
+.what .name, .what .title, .what .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.what .sub { color: var(--secondary-text-color); font-size: 0.9em; }
+.controls { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 12px 0; }
+button.icon.play { width: 56px; height: 56px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+button.icon.play:hover { background: color-mix(in srgb, var(--primary-color) 85%, #000); }
+button.icon.play svg { width: 30px; height: 30px; }
 .progress { height: 4px; border-radius: 2px; background: var(--divider-color); margin: 8px 0 0; overflow: hidden; }
 .progress div { height: 100%; background: var(--primary-color); }
 .times { display: flex; justify-content: space-between; color: var(--secondary-text-color); font-size: 0.75em; }
-.volume { display: flex; align-items: center; gap: 4px; }
-.volume input { flex: 1; accent-color: var(--primary-color); }
-.volume .n { width: 2.5em; text-align: right; color: var(--secondary-text-color); font-size: 0.85em; }
-details.rooms { margin-top: 8px; }
-details.rooms summary { cursor: pointer; color: var(--secondary-text-color); font-size: 0.9em; }
-.room { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
-.room .label { width: 8em; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--primary-text-color); font-size: 0.9em; }
-.room .volume { flex: 1; }
-.grouping { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+input.bar { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 40px; margin: 0; border-radius: 12px;
+  cursor: pointer; --fill: var(--primary-color);
+  background: linear-gradient(to right, var(--fill) var(--v), color-mix(in srgb, var(--primary-text-color) 7%, transparent) var(--v)); }
+input.bar::-webkit-slider-runnable-track { height: 40px; background: none; }
+input.bar::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 20px; margin-top: 10px; border-radius: 2px;
+  background: #fff; box-shadow: 0 0 0 6px transparent; }
+input.bar::-moz-range-track { height: 40px; background: none; }
+input.bar::-moz-range-thumb { width: 4px; height: 20px; border: none; border-radius: 2px; background: #fff; }
+input.bar:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+.scale { position: relative; height: 1.4em; margin-top: 4px; color: var(--secondary-text-color); font-size: 0.85em; }
+.scale span { position: absolute; top: 0; }
+.scale .lo { left: 0; }
+.scale .hi { right: 0; }
+.scale .at { transform: translateX(-50%); font-weight: 700; color: var(--primary-text-color); }
+.members { margin-top: 16px; border-top: 1px solid var(--divider-color); padding-top: 8px; }
+.member { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.member .tick { flex: none; display: inline-flex; width: 36px; height: 36px; padding: 0; align-items: center; justify-content: center;
+  border: none; background: none; cursor: pointer; color: var(--secondary-text-color); border-radius: 50%; }
+.member .tick svg { width: 26px; height: 26px; fill: currentColor; }
+.member .tick[aria-pressed="true"] { color: var(--primary-text-color); }
+.member .tick:disabled { cursor: default; opacity: 0.6; }
+.member .col { flex: 1; min-width: 0; }
+.member .label { color: var(--secondary-text-color); font-size: 0.9em; margin: 0 0 4px 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.member .line { display: flex; align-items: center; gap: 4px; }
+.member .line input.bar { flex: 1; width: auto; }
+.member.lead input.bar { --fill: var(--accent-color, #ff9800); }
+.member .n { flex: none; width: 3em; text-align: right; color: var(--secondary-text-color); font-weight: 700; font-size: 0.9em; align-self: flex-end;
+  line-height: 40px; }
 select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--divider-color);
   background: var(--card-background-color); color: var(--primary-text-color); }
 .target { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--secondary-text-color); }
@@ -186,6 +222,8 @@ class GofsCard extends HTMLElement {
     this._busy = false; // a slider is held
     this._selected = new Set(); // the rooms to play on
     this._preselect = false; // the rooms are to be chosen for a repository opened
+    this._active = ""; // the group Speakers controls
+    this._activeRoom = ""; // a speaker of it, which it is found by once it is regrouped
   }
 
   setConfig(config) {
@@ -478,6 +516,33 @@ class GofsCard extends HTMLElement {
     this._wire();
   }
 
+  // activeGroup is the group Speakers controls: the one its speaker plays
+  // in now, which follows it as rooms join and leave, or the one picked, or
+  // else the one that plays, the one of default_speaker, or the first.
+  _activeGroup() {
+    const groups = this._shownGroups();
+    if (groups.length === 0) {
+      return null;
+    }
+    const has = (g, uuid) => (g.members || []).some((m) => m.uuid === uuid);
+    const g = (this._activeRoom ? groups.find((o) => has(o, this._activeRoom)) : null) ||
+      groups.find((o) => o.id === this._active) ||
+      groups.find(playing) ||
+      groups.find((o) => this._rooms(o).some((m) => this._default(m.room))) ||
+      groups[0];
+    this._active = g.id;
+    if (!has(g, this._activeRoom)) {
+      this._activeRoom = this._rooms(g)[0].uuid;
+    }
+    return g;
+  }
+
+  // loudest is the volume of the loudest speaker of a group, which the
+  // bar of the group shows.
+  _loudest(g) {
+    return Math.max(0, ...(g.members || []).map((m) => m.volume || 0));
+  }
+
   _speakersHTML() {
     if (!this._sonos) {
       return "";
@@ -486,64 +551,98 @@ class GofsCard extends HTMLElement {
     if (groups.length === 0) {
       return `<p class="empty">go-fs has found no Sonos speaker yet.</p>`;
     }
-    return groups.map((g) => this._groupHTML(g)).join("");
+    const g = this._activeGroup();
+    const chips = groups.length > 1 ? `<div class="picks chips" role="group" aria-label="Group">
+      ${groups.map((o) => `<button class="text ${o.id === g.id ? "on" : ""}" data-chip="${esc(o.id)}" aria-pressed="${o.id === g.id}">
+        ${esc(this._groupName(o))}${playing(o) ? `<span class="dot" title="Plays"></span>` : ""}</button>`).join("")}
+    </div>` : "";
+    return chips + this._mainHTML(g) + this._membersHTML(g);
   }
 
-  _groupHTML(g) {
+  _mainHTML(g) {
     const st = g.state || {};
     const session = g.session && (g.session.state === "playing" || g.session.state === "paused") ? g.session : null;
     const plays = playing(g);
-    const title = st.title || (session ? session.title || session.name : "");
-    const sub = g.station ? (st.stream || "Radio") : session ? `${session.index + 1} of ${session.files}` : "";
+    const title = st.title || (session ? session.title || session.name : "") || (st.transport === "STOPPED" ? "Stopped" : "");
+    const sub = g.station ? (st.stream || "") : session ? `${session.index + 1} of ${session.files}` : "";
     const progress = st.duration > 0 ? Math.min(100, (100 * st.position) / st.duration) : 0;
-    const rooms = this._rooms(g);
+    const art = g.art ? this._image(g.art.kind === "logo"
+      ? `logo?source=${encodeURIComponent(g.art.source)}&id=${encodeURIComponent(g.art.id)}&v=${g.art.v || 0}`
+      : `cover?source=${encodeURIComponent(g.art.source)}&id=${encodeURIComponent(g.art.id)}`) : null;
+    const center = plays ? (g.station ? "stop" : "pause") : "resume";
+    const volume = this._loudest(g);
     const name = this._groupName(g);
-    const others = this._groups.filter((o) => o.id !== g.id).flatMap((o) => this._rooms(o));
     return `
-      <div class="group" data-group="${esc(g.id)}">
-        <div class="top">
-          <div class="art">${icon(g.station ? "radio" : "speaker")}</div>
-          <div class="what">
-            <div class="name">${esc(name)}</div>
-            <div class="title">${esc(title || (st.transport === "STOPPED" ? "Stopped" : ""))}</div>
-            ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
-          </div>
+      <div class="main" data-group="${esc(g.id)}">
+        <div class="hero">${art ? `<img src="${art}" alt="">` : `<div class="icon-art">${icon(g.station ? "radio" : "speaker")}</div>`}</div>
+        <div class="what">
+          <div class="name">${esc(name)}</div>
+          <div class="title">${esc(title) || "&nbsp;"}</div>
+          ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
         </div>
         ${g.error ? `<p class="problem">${esc(g.error)}</p>` : ""}
         ${st.duration > 0 ? `<div class="progress"><div style="width:${progress}%"></div></div>
           <div class="times"><span>${clock(st.position)}</span><span>${clock(st.duration)}</span></div>` : ""}
         <div class="controls">
+          <button class="icon" data-do="volume-down" title="Quieter">${icon("volume-down")}</button>
           <button class="icon" data-do="previous" title="Previous" ${session && session.index > 0 ? "" : "disabled"}>${icon("previous")}</button>
-          <button class="icon big" data-do="${plays ? "pause" : "resume"}" title="${plays ? "Pause" : "Play"}">${icon(plays ? "pause" : "play")}</button>
+          <button class="icon play" data-do="${center}" title="${center === "resume" ? "Play" : center === "stop" ? "Stop" : "Pause"}">${icon(center === "resume" ? "play" : center)}</button>
           <button class="icon" data-do="next" title="Next" ${session && session.index < session.files - 1 ? "" : "disabled"}>${icon("next")}</button>
-          <button class="icon" data-do="stop" title="Stop">${icon("stop")}</button>
+          <button class="icon" data-do="volume-up" title="Louder">${icon("volume-up")}</button>
         </div>
-        <div class="volume">
-          <button class="icon" data-do="mute" data-muted="${st.muted ? "0" : "1"}" title="${st.muted ? "Unmute" : "Mute"}">${icon(st.muted ? "mute" : "volume")}</button>
-          <input type="range" min="0" max="100" value="${st.volume || 0}" data-do="volume" aria-label="Volume of ${esc(name)}">
-          <span class="n">${st.volume || 0}</span>
-        </div>
-        <details class="rooms" ${this._open && this._open.has(g.id) ? "open" : ""}>
-          <summary>${rooms.length > 1 ? `${rooms.length} rooms` : "Room"}</summary>
-          ${rooms.map((m) => `
-            <div class="room" data-speaker="${esc(m.uuid)}">
-              <span class="label" title="${esc(m.model || "")}">${esc(m.room)}</span>
-              <div class="volume">
-                <button class="icon" data-do="speaker-mute" data-muted="${m.muted ? "0" : "1"}" title="${m.muted ? "Unmute" : "Mute"} ${esc(m.room)}">${icon(m.muted ? "mute" : "volume")}</button>
-                <input type="range" min="0" max="100" value="${m.volume || 0}" data-do="speaker-volume" aria-label="Volume of ${esc(m.room)}">
-                <span class="n">${m.volume || 0}</span>
-              </div>
-              ${g.members.length > 1 ? `<button class="icon" data-do="leave" title="Let ${esc(m.room)} play on its own">${icon("leave")}</button>` : ""}
-            </div>`).join("")}
-          <div class="grouping">
-            ${others.length > 0 ? `<select data-do="join" aria-label="Add a room to ${esc(name)}">
-              <option value="">Add a room…</option>
-              ${others.map((m) => `<option value="${esc(m.uuid)}">${esc(m.room)}</option>`).join("")}
-            </select>` : ""}
-            ${g.members.length > 1 ? `<button class="text" data-do="ungroup">Ungroup</button>` : ""}
-          </div>
-        </details>
+        <input type="range" class="bar" min="0" max="100" value="${volume}" style="--v:${volume}%" data-do="group-volume"
+          aria-label="Volume of every room of ${esc(name)}">
+        <div class="scale">${this._scaleHTML(volume)}</div>
       </div>`;
+  }
+
+  // scale is what is written under the bar of the group: 0%, the volume
+  // under the thumb, and 100%, the ends left out where the volume is near.
+  _scaleHTML(volume) {
+    return `${volume > 10 ? `<span class="lo">0%</span>` : ""}
+      <span class="at" style="left:${Math.min(96, Math.max(4, volume))}%">${volume}%</span>
+      ${volume < 88 ? `<span class="hi">100%</span>` : ""}`;
+  }
+
+  // members are every room shown, ticked where it plays in the group
+  // Speakers controls; ticking one has it join the group, and unticking it
+  // has it leave.
+  _membersHTML(active) {
+    return `<div class="members">${this._allRooms().map((r) => {
+      const m = r.group.members.find((x) => x.uuid === r.uuid);
+      const ticked = r.group.id === active.id;
+      const alone = ticked && active.members.length <= 1;
+      const lead = ticked && r.uuid === active.coordinator;
+      const volume = m.volume || 0;
+      return `
+        <div class="member ${lead ? "lead" : ""}" data-speaker="${esc(r.uuid)}">
+          <button class="tick" data-do="tick" aria-pressed="${ticked}" ${alone ? "disabled" : ""}
+            title="${alone ? "" : ticked ? `Let ${esc(r.room)} play on its own` : `Let ${esc(r.room)} play along`}">${icon(ticked ? "ticked" : "unticked")}</button>
+          <div class="col">
+            <div class="label" title="${esc(m.model || "")}">${esc(r.room)}</div>
+            <div class="line">
+              <button class="icon" data-do="speaker-mute" data-muted="${m.muted ? "0" : "1"}" title="${m.muted ? "Unmute" : "Mute"} ${esc(r.room)}">${icon(m.muted ? "mute" : "volume")}</button>
+              <input type="range" class="bar" min="0" max="100" value="${volume}" style="--v:${volume}%" data-do="speaker-volume"
+                aria-label="Volume of ${esc(r.room)}">
+            </div>
+          </div>
+          <span class="n">${volume}%</span>
+        </div>`;
+    }).join("")}</div>`;
+  }
+
+  // setAll gives every speaker of a group the same volume, which the bar of
+  // the group then shows; until it moves, each keeps its own.
+  async _setAll(g, volume) {
+    volume = Math.max(0, Math.min(100, Math.round(volume)));
+    const members = g.members || [];
+    members.forEach((m) => { m.volume = volume; });
+    this._render();
+    const answers = await Promise.allSettled(members.map((m) => this._call("speaker-volume", { speaker: m.uuid, volume })));
+    const failed = answers.filter((a) => a.status === "rejected").map((a) => a.reason.message);
+    this._toast = failed.length > 0 ? failed[0] : "";
+    this._render();
+    this._poll();
   }
 
   _targetHTML() {
@@ -785,66 +884,82 @@ class GofsCard extends HTMLElement {
       this._render();
       this._act("refresh", {}, "");
     });
-    root.querySelectorAll("details.rooms").forEach((details) => details.addEventListener("toggle", () => {
-      this._open = this._open || new Set();
-      const id = details.closest("[data-group]").dataset.group;
-      if (details.open) {
-        this._open.add(id);
-      } else {
-        this._open.delete(id);
+    root.querySelectorAll("[data-chip]").forEach((chip) => chip.addEventListener("click", () => {
+      const g = this._groups.find((o) => o.id === chip.dataset.chip);
+      if (g) {
+        this._active = g.id;
+        this._activeRoom = this._rooms(g)[0].uuid;
+        this._toast = "";
+        this._render();
       }
     }));
 
-    root.querySelectorAll("[data-group]").forEach((box) => {
-      const group = box.dataset.group;
-      box.querySelectorAll("button[data-do]").forEach((button) => button.addEventListener("click", () => {
+    const main = root.querySelector(".main[data-group]");
+    if (main) {
+      const group = main.dataset.group;
+      const g = this._groups.find((o) => o.id === group);
+      main.querySelectorAll("button[data-do]").forEach((button) => button.addEventListener("click", () => {
         const op = button.dataset.do;
-        const speaker = button.closest("[data-speaker]");
-        if (op === "mute" || op === "speaker-mute") {
-          const body = { muted: button.dataset.muted === "1" };
-          if (speaker) {
-            body.speaker = speaker.dataset.speaker;
-          } else {
-            body.group = group;
-          }
-          this._act(op, body);
-        } else if (op === "leave") {
-          this._act("leave", { speaker: speaker.dataset.speaker });
+        if (op === "volume-down" || op === "volume-up") {
+          this._setAll(g, this._loudest(g) + (op === "volume-up" ? 5 : -5));
         } else {
           this._act(op, { group });
         }
       }));
-      box.querySelectorAll("input[type='range']").forEach((slider) => {
-        const hold = () => { this._busy = true; };
-        slider.addEventListener("pointerdown", hold);
-        slider.addEventListener("blur", () => { this._busy = false; });
-        slider.addEventListener("input", () => {
-          hold();
-          slider.nextElementSibling.textContent = slider.value;
-        });
-        slider.addEventListener("change", () => {
-          this._busy = false;
-          const speaker = slider.closest("[data-speaker]");
-          const volume = Number(slider.value);
-          if (slider.dataset.do === "speaker-volume") {
-            this._act("speaker-volume", { speaker: speaker.dataset.speaker, volume });
-          } else {
-            this._act("volume", { group, volume });
+    }
+
+    root.querySelectorAll(".member[data-speaker]").forEach((row) => {
+      const speaker = row.dataset.speaker;
+      row.querySelector("[data-do='tick']").addEventListener("click", () => {
+        const active = this._groups.find((o) => o.id === this._active);
+        if (!active) {
+          return;
+        }
+        if (active.members.some((m) => m.uuid === speaker)) {
+          // the group is found by a speaker that stays in it
+          if (this._activeRoom === speaker) {
+            const stays = this._rooms(active).find((m) => m.uuid !== speaker) || active.members.find((m) => m.uuid !== speaker);
+            this._activeRoom = stays ? stays.uuid : "";
           }
-        });
+          this._act("leave", { speaker });
+        } else {
+          this._act("join", { group: active.id, speaker });
+        }
       });
-      const join = box.querySelector("select[data-do='join']");
-      if (join) {
-        // an open list is not drawn away under the pointer
-        join.addEventListener("focus", () => { this._busy = true; });
-        join.addEventListener("blur", () => { this._busy = false; });
-        join.addEventListener("change", () => {
-          this._busy = false;
-          if (join.value) {
-            this._act("join", { group, speaker: join.value });
+      const mute = row.querySelector("[data-do='speaker-mute']");
+      mute.addEventListener("click", () => this._act("speaker-mute", { speaker, muted: mute.dataset.muted === "1" }));
+    });
+
+    root.querySelectorAll("input.bar").forEach((slider) => {
+      const hold = () => { this._busy = true; };
+      slider.addEventListener("pointerdown", hold);
+      slider.addEventListener("blur", () => { this._busy = false; });
+      slider.addEventListener("input", () => {
+        hold();
+        slider.style.setProperty("--v", slider.value + "%");
+        if (slider.dataset.do === "group-volume") {
+          slider.nextElementSibling.innerHTML = this._scaleHTML(Number(slider.value));
+        } else {
+          slider.closest(".member").querySelector(".n").textContent = slider.value + "%";
+        }
+      });
+      slider.addEventListener("change", () => {
+        this._busy = false;
+        const volume = Number(slider.value);
+        if (slider.dataset.do === "group-volume") {
+          const g = this._groups.find((o) => o.id === slider.closest("[data-group]").dataset.group);
+          if (g) {
+            this._setAll(g, volume);
           }
-        });
-      }
+        } else {
+          const speaker = slider.closest("[data-speaker]").dataset.speaker;
+          const m = this._groups.flatMap((o) => o.members || []).find((x) => x.uuid === speaker);
+          if (m) {
+            m.volume = volume;
+          }
+          this._act("speaker-volume", { speaker, volume });
+        }
+      });
     });
 
     // a room chosen is marked where it is, which keeps the row scrolled
