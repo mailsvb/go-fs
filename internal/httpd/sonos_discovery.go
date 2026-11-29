@@ -78,6 +78,9 @@ type sonosState struct {
 	searched time.Time
 	topology time.Time
 	speakers []string // the http.services.sonosSpeakers the speakers were found with
+	// stations are the stations Home Assistant had groups play, by the id
+	// of the speaker that led the group; see haArt.
+	stations map[string]haStation
 }
 
 // sonosKnown is a speaker found by a search.

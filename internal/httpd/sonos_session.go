@@ -120,6 +120,17 @@ type sonosSessionView struct {
 	Message   string   `json:"message,omitempty"`
 }
 
+// playing is the repository Home Assistant played the queue from, "" for
+// none, and the file of the queue that plays, below the folder.
+func (ss *sonosSession) playing() (ha, href string) {
+	ss.mu.Lock()
+	defer ss.mu.Unlock()
+	if ss.index < 0 || ss.index >= len(ss.files) {
+		return ss.ha, ""
+	}
+	return ss.ha, ss.files[ss.index]
+}
+
 func (ss *sonosSession) view() sonosSessionView {
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
