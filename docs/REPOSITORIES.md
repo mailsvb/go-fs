@@ -288,7 +288,8 @@ station files in its folder as stations.
 - **Jellyfin clients and Home Assistant** see a second library, **Radio**,
   whose albums are the folders of the station files. It has no artists or
   genres, and its stations are left out of the lists of every library's
-  tracks.
+  tracks. A repository with stations and no audio files has the Radio
+  library alone, not an empty music library beside it.
   - A station is a track of no length, played as `.mp3` unless its URL ends
     in `.aac`, `.ogg`, `.opus` or `.flac`.
   - Playing it answers `302` to the stream itself, so the player fetches the

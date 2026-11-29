@@ -265,3 +265,32 @@ func TestJellyfinRadioListsTheStationFiles(t *testing.T) {
 		t.Error("the radio library without a station is still published")
 	}
 }
+
+// A folder of stations alone is the radio library only, with no empty music
+// library beside it; one of music again publishes that once more.
+func TestJellyfinRadioAloneHasNoEmptyLibrary(t *testing.T) {
+	r, folder := newJellyfinRunner(t)
+	t.Cleanup(func() { jellyfin.Retire("jellyfin", "music/radio") })
+	r.repo.Radio = true
+	r.kind.(*musicKind).repo.Radio = true
+	putFile(t, folder, "1LIVE.m3u", []byte("https://stream.example/1live.mp3\n"))
+	if err := r.update(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if radioOf() == nil {
+		t.Fatal("the radio library is not published")
+	}
+	for _, l := range jellyfin.Libraries("jellyfin") {
+		if l.Name == "music" {
+			t.Errorf("an empty music library is published beside the radio: %q", titles(l))
+		}
+	}
+
+	putFile(t, folder, "song.mp3", audiotest.MP3(audiotest.Tags{Title: "Song"}, 5, true))
+	if err := r.update(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := titles(published(t)); !slices.Equal(got, []string{"Song"}) || radioOf() == nil {
+		t.Errorf("with a song the music library holds %q", got)
+	}
+}
