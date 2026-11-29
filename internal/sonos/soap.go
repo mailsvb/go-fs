@@ -132,6 +132,8 @@ var (
 		"urn:schemas-upnp-org:service:AVTransport:1"}
 	groupRendering = service{"/MediaRenderer/GroupRenderingControl/Control",
 		"urn:schemas-upnp-org:service:GroupRenderingControl:1"}
+	rendering = service{"/MediaRenderer/RenderingControl/Control",
+		"urn:schemas-upnp-org:service:RenderingControl:1"}
 	zoneGroupTopology = service{"/ZoneGroupTopology/Control",
 		"urn:schemas-upnp-org:service:ZoneGroupTopology:1"}
 )

@@ -336,6 +336,13 @@ isAdmin = true
 # of them, that it may read, through ?go-fs=sonos: what Home Assistant calls.
 # Needs http.services.sonos and allowUserFileRetrieve. False when not set.
 # allowSonos = true
+# Whether the token may use the Home Assistant API below /.go-fs/ha/, which
+# the go-fs card of a Home Assistant dashboard calls with it: browse the
+# radio, jellyfin and subsonic repositories that set homeAssistant, play
+# their stations and tracks on Sonos speakers, and control every speaker the
+# server finds. Independent of paths and of the rights above. Controlling the
+# speakers needs http.services.sonos. False when not set.
+# allowHomeAssistant = true
 
 # Remote servers the file listing sends files to, one table per server. The
 # Send File dialog lists them by name, beside Manual, which asks for a login

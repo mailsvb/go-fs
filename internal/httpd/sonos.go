@@ -553,7 +553,7 @@ func (s *Server) sonosPlay(ctx context.Context, set *settings, w http.ResponseWr
 		s.sonosFailed(w, group, "play", err)
 		return
 	}
-	session, err := s.sonosStartSession(cred.user.name, path.Dir(target.Virtual)+"/", queue, index, group, track.Title)
+	session, err := s.sonosStartSession(cred.user.name, path.Dir(target.Virtual)+"/", queue, index, group, track.Title, "")
 	if err != nil {
 		http.Error(w, "Server Error", http.StatusInternalServerError)
 		return

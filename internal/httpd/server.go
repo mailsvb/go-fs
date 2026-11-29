@@ -764,6 +764,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// the go-fs card of Home Assistant and its API are below /.go-fs/ha/,
+	// and decide for themselves who may use them: the card is code anyone
+	// may load, the API takes a bearer token that sets allowHomeAssistant
+	if s.haPath(r.URL.Path) {
+		s.handleHomeAssistant(set, w, r)
+		return
+	}
+
 	// /.go-fs/ is go-fs's own and never a folder of the served tree (see
 	// vfs.ReservedName): the document viewer is served below it, to anyone,
 	// since it holds nothing but the code of the page, and every other path

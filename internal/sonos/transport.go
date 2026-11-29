@@ -3,6 +3,7 @@ package sonos
 import (
 	"context"
 	"encoding/xml"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -110,6 +111,11 @@ type State struct {
 	// how long that is, in seconds; 0 where the speaker does not say.
 	Position int `json:"position"`
 	Duration int `json:"duration"`
+	// Stream is what a radio station says plays on it now, "" where it
+	// says nothing or the group plays no station.
+	Stream string `json:"stream,omitempty"`
+	// Muted says the group is muted.
+	Muted bool `json:"muted"`
 }
 
 // State reads what the group whose coordinator is at host is doing.
@@ -122,13 +128,48 @@ func (c *Client) State(ctx context.Context, host string) (State, error) {
 	if pos, err := c.call(ctx, host, avTransport, "GetPositionInfo", instance); err == nil {
 		st.URI = pos["TrackURI"]
 		st.Title = titleOf(pos["TrackMetaData"])
+		st.Stream = streamOf(pos["TrackMetaData"])
+		if IsStream(st.URI) {
+			// what a station plays is told as the track's; the station's own
+			// name is the title of what the group was told to play
+			if media, err := c.call(ctx, host, avTransport, "GetMediaInfo", instance); err == nil {
+				if title := titleOf(media["CurrentURIMetaData"]); title != "" {
+					st.Title = title
+				}
+			}
+		}
 		st.Position = clock(pos["RelTime"])
 		st.Duration = clock(pos["TrackDuration"])
 	}
 	if vol, err := c.GroupVolume(ctx, host); err == nil {
 		st.Volume = vol
 	}
+	if muted, err := c.GroupMute(ctx, host); err == nil {
+		st.Muted = muted
+	}
 	return st, nil
+}
+
+// streamOf is the r:streamContent of a DIDL-Lite description, what a radio
+// station says it plays, "" where there is none.
+func streamOf(meta string) string {
+	if meta == "" || meta == "NOT_IMPLEMENTED" {
+		return ""
+	}
+	var doc struct {
+		Item struct {
+			Stream string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ streamContent"`
+		} `xml:"item"`
+	}
+	if xml.Unmarshal([]byte(meta), &doc) != nil {
+		return ""
+	}
+	stream := strings.TrimSpace(doc.Item.Stream)
+	// a station that says nothing sends a marker of its own
+	if strings.HasPrefix(stream, "ZPSTR_") {
+		return ""
+	}
+	return stream
 }
 
 // clock is the seconds of a time as a speaker gives it, H:MM:SS, 0 for
@@ -187,4 +228,121 @@ func (c *Client) SetGroupVolume(ctx context.Context, host string, volume int) er
 	_, err := c.call(ctx, host, groupRendering, "SetGroupVolume", instance,
 		arg{"DesiredVolume", strconv.Itoa(volume)})
 	return err
+}
+
+// streamScheme is what a speaker is told an internet radio stream by, so that
+// it plays it as a station, and does not refuse it for its type, which a
+// stream often does not say, or say as a speaker expects.
+const streamScheme = "x-rincon-mp3radio://"
+
+// StreamURI is the URI a speaker plays the stream at url by: http streams
+// with the scheme in place of http://, https streams with it in front, which
+// is how the Sonos app tells its own stations.
+func StreamURI(url string) string {
+	if rest, ok := strings.CutPrefix(url, "http://"); ok {
+		return streamScheme + rest
+	}
+	return streamScheme + url
+}
+
+// IsStream reports whether a URI a group plays is an internet radio stream.
+func IsStream(uri string) bool {
+	return strings.HasPrefix(uri, streamScheme)
+}
+
+// streamDIDL is the DIDL-Lite description of a stream, which names the
+// station, as the metadata of SetAVTransportURI carries it.
+func streamDIDL(uri, title string) string {
+	var b strings.Builder
+	esc := func(s string) {
+		_ = xml.EscapeText(&b, []byte(s))
+	}
+	b.WriteString(`<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" ` +
+		`xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" ` +
+		`xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" ` +
+		`xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">` +
+		`<item id="R:0/0/0" parentID="R:0/0" restricted="true">`)
+	b.WriteString(`<res protocolInfo="x-rincon-mp3radio:*:*:*">`)
+	esc(uri)
+	b.WriteString(`</res><dc:title>`)
+	esc(title)
+	b.WriteString(`</dc:title><upnp:class>object.item.audioItem.audioBroadcast</upnp:class>` +
+		`<desc id="cdudn" nameSpace="urn:schemas-rinconnetworks-com:metadata-1-0/">SA_RINCON65031_</desc>` +
+		`</item></DIDL-Lite>`)
+	return b.String()
+}
+
+// PlayStream has the group whose coordinator is at host play the internet
+// radio stream at url, of the station title, in place of whatever it played.
+// The speaker fetches the stream itself.
+func (c *Client) PlayStream(ctx context.Context, host, url, title string) error {
+	uri := StreamURI(url)
+	if _, err := c.call(ctx, host, avTransport, "SetAVTransportURI", instance,
+		arg{"CurrentURI", uri}, arg{"CurrentURIMetaData", streamDIDL(uri, title)}); err != nil {
+		return err
+	}
+	return c.Resume(ctx, host)
+}
+
+// GroupMute reads whether the group is muted.
+func (c *Client) GroupMute(ctx context.Context, host string) (bool, error) {
+	out, err := c.call(ctx, host, groupRendering, "GetGroupMute", instance)
+	if err != nil {
+		return false, err
+	}
+	return out["CurrentMute"] == "1", nil
+}
+
+// SetGroupMute mutes or unmutes the group.
+func (c *Client) SetGroupMute(ctx context.Context, host string, muted bool) error {
+	_, err := c.call(ctx, host, groupRendering, "SetGroupMute", instance, arg{"DesiredMute", boolArg(muted)})
+	return err
+}
+
+var master = arg{"Channel", "Master"}
+
+// Volume reads the volume of the speaker at host alone, 0 to 100, and
+// whether it is muted.
+func (c *Client) Volume(ctx context.Context, host string) (volume int, muted bool, err error) {
+	out, err := c.call(ctx, host, rendering, "GetVolume", instance, master)
+	if err != nil {
+		return 0, false, err
+	}
+	if volume, err = strconv.Atoi(out["CurrentVolume"]); err != nil {
+		return 0, false, err
+	}
+	if out, err := c.call(ctx, host, rendering, "GetMute", instance, master); err == nil {
+		muted = out["CurrentMute"] == "1"
+	}
+	return volume, muted, nil
+}
+
+// SetVolume sets the volume of the speaker at host alone.
+func (c *Client) SetVolume(ctx context.Context, host string, volume int) error {
+	volume = min(max(volume, 0), 100)
+	_, err := c.call(ctx, host, rendering, "SetVolume", instance, master,
+		arg{"DesiredVolume", strconv.Itoa(volume)})
+	return err
+}
+
+// SetMute mutes or unmutes the speaker at host alone.
+func (c *Client) SetMute(ctx context.Context, host string, muted bool) error {
+	_, err := c.call(ctx, host, rendering, "SetMute", instance, master, arg{"DesiredMute", boolArg(muted)})
+	return err
+}
+
+// Seek has the group whose coordinator is at host go to a point of what it
+// plays, in seconds from its start.
+func (c *Client) Seek(ctx context.Context, host string, seconds int) error {
+	seconds = max(seconds, 0)
+	target := fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+	_, err := c.call(ctx, host, avTransport, "Seek", instance, arg{"Unit", "REL_TIME"}, arg{"Target", target})
+	return err
+}
+
+func boolArg(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
 }

@@ -345,6 +345,9 @@ type Permissions struct {
 	// Sonos lets a bearer token have Sonos speakers play the files it may
 	// read; accounts do so from a session instead.
 	Sonos bool
+	// HomeAssistant lets a bearer token use the Home Assistant API: browse
+	// the repositories that set homeAssistant and control the speakers.
+	HomeAssistant bool
 }
 
 // Token is a bearer token for the HTTP server: a credential a script or an API
@@ -396,6 +399,15 @@ type Token struct {
 	// http.services.sonos as well, and allowUserFileRetrieve on the paths
 	// played.
 	AllowSonos *bool `toml:"allowSonos,omitempty"`
+
+	// AllowHomeAssistant lets the token use the Home Assistant API below
+	// /.go-fs/ha/, which the go-fs card of a Home Assistant dashboard calls:
+	// browse the radio, jellyfin and subsonic repositories that set
+	// homeAssistant, play their stations and tracks on Sonos speakers, and
+	// control every speaker the server finds. It is independent of paths and
+	// of the rights above: the repositories that set homeAssistant are what
+	// it may read. Controlling the speakers needs http.services.sonos.
+	AllowHomeAssistant *bool `toml:"allowHomeAssistant,omitempty"`
 }
 
 // Permissions resolves the token entry the way User.Permissions resolves an
@@ -411,6 +423,7 @@ func (t Token) Permissions() Permissions {
 		SelfUpdate:    boolOr(t.AllowSelfUpdate, false),
 		Registry:      boolOr(t.AllowRegistry, false),
 		Sonos:         boolOr(t.AllowSonos, false),
+		HomeAssistant: boolOr(t.AllowHomeAssistant, false),
 	}
 }
 
