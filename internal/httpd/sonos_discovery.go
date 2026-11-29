@@ -43,6 +43,12 @@ const (
 	sonosDiscoverTime = 30 * time.Second
 )
 
+// sonosInBackground has Start run the background search. The tests of the
+// package switch it off, since their servers reach stand-ins of speakers
+// that each test sets up after Start, and a search that ran before would go
+// out to the network the test runs on.
+var sonosInBackground = true
+
 // sonosState is the speakers the searches found, grouped, and the sessions
 // that play on them.
 type sonosState struct {

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%232f6f4f' stroke-width='2' d='M3.5 9.5h17v10h-17zM6 9.5 17 4'/%3E%3C/svg%3E">
+<title>{{.Title}}</title>
+<style nonce="{{.Nonce}}">{{.Style}}
+.source { margin: 1rem 0 1.5rem; }
+.source > h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 1rem 0.5rem; font-size: 1rem; }
+.source > h2 .where { color: var(--faint); font-weight: normal; font-size: 0.8rem; }
+.source > h2 .ha { padding: 0 0.4rem; border-radius: 0.6rem; font-size: 0.7rem; font-weight: normal; background: var(--ground); }
+.source > h2 button { margin-left: auto; }
+.source .problem { margin: 0.25rem 1rem; color: var(--bad); font-size: 0.85rem; }
+.source .skipped { margin: 0.25rem 1rem; color: var(--faint); font-size: 0.8rem; }
+td.c-logo { width: 3rem; }
+.logo { display: block; width: 2.5rem; height: 2.5rem; object-fit: contain; border-radius: 0.3rem; background: var(--ground); }
+.logo.none { display: flex; align-items: center; justify-content: center; color: var(--faint); }
+.logo.none .ic { width: 1.4rem; height: 1.4rem; }
+td.c-url { font-size: 0.8rem; color: var(--faint); overflow-wrap: anywhere; white-space: normal; }
+td.c-kind { font-size: 0.75rem; text-transform: uppercase; color: var(--faint); }
+td.c-acts { white-space: nowrap; text-align: right; }
+td.c-acts button { padding: 0.15rem 0.35rem; }
+dialog .preview { display: flex; align-items: center; gap: 0.75rem; }
+dialog .preview img { width: 4rem; height: 4rem; object-fit: contain; border-radius: 0.3rem; background: var(--ground); }
+dialog .preview img[hidden] { display: none; }
+</style>
+<script nonce="{{.Nonce}}">document.documentElement.className = "js";</script>
+</head>
+<body>
+
+{{template "icons"}}
+
+<header>
+  <nav class="crumbs" aria-label="Path">
+    <svg class="ic"><use href="#i-radio"/></svg>
+    <span class="here">Radio</span>
+  </nav>
+  <div class="tools">
+    <input id="filter" class="needs-js" type="search" placeholder="Filter&#8230;" aria-label="Filter the stations">
+  </div>
+  {{template "session" .Session}}
+</header>
+
+<div id="banner" class="banner" hidden><span class="text"></span><button type="button" class="close" title="Dismiss" aria-label="Dismiss"><svg class="ic"><use href="#i-close"/></svg></button></div>
+
+<main>
+<noscript><p class="empty">The Radio page needs JavaScript.</p></noscript>
+<div id="sources"></div>
+</main>
+
+<dialog id="station">
+  <form method="dialog">
+    <h2></h2>
+    <div class="fields">
+      <label for="station-name">Name</label>
+      <input id="station-name" name="name" type="text" maxlength="100" required autocomplete="off" placeholder="1LIVE diggi">
+      <label for="station-url">Stream</label>
+      <input id="station-url" name="url" type="url" required autocomplete="off" spellcheck="false" placeholder="https://stream.example.com/live.mp3">
+      <span class="hint">The address of the stream itself, MP3, AAC, Ogg or FLAC, not of the station's web page. A Sonos speaker fetches it directly.</span>
+      <label for="station-logo">Logo</label>
+      <div class="preview">
+        <img alt="" hidden>
+        <input id="station-logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp">
+      </div>
+      <label class="toggle" data-for="drop"><input name="drop" type="checkbox"> Remove the logo</label>
+      <span class="hint">A PNG, JPEG or WebP image of at most 2 MiB, kept beside the station file with its name.</span>
+    </div>
+    <p class="progress" role="status" aria-live="polite" hidden></p>
+    <div class="row">
+      <button class="go" type="submit" value="save">Save</button>
+      <button class="plain" type="submit" value="cancel" formnovalidate>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="confirm">
+  <form method="dialog">
+    <h2>Remove the station?</h2>
+    <p class="text"></p>
+    <div class="row">
+      <button class="go remove" type="submit" value="agree">Remove</button>
+      <button class="plain" type="submit" value="cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<script id="state" type="application/json">{{.State}}</script>
+{{if and .Session.User .Session.Credentials}}{{template "credentials" .Session}}{{end}}
+<script nonce="{{.Nonce}}">{{.Script}}</script>
+</body>
+</html>

@@ -29,6 +29,8 @@ const (
 	// endpoints because a login returns to it, and this file is in every
 	// build, the ones without the page included.
 	actionDisks = "disks"
+	// actionRadio is the Radio page, named here for the same reason.
+	actionRadio = "radio"
 )
 
 // maxLoginBody is all a login form can possibly be. The endpoint answers
@@ -61,7 +63,7 @@ func cleanURL(u *url.URL) string {
 	query := stripped.Query()
 	query.Del(sessionParam)
 	switch then := query.Get(returnParam); then {
-	case actionRegistry, actionRemote, actionTrash, admin.ActionPage, actionDisks, actionProfile:
+	case actionRegistry, actionRemote, actionTrash, admin.ActionPage, actionDisks, actionRadio, actionProfile:
 		query.Set(sessionParam, then)
 	}
 	query.Del(returnParam)
@@ -83,10 +85,10 @@ func markedURL(u *url.URL, action string) string {
 	switch query.Get(sessionParam) {
 	case actionRegistry:
 		query.Set(returnParam, actionRegistry)
-	case actionTrash, actionRemote, admin.ActionPage, actionDisks, actionProfile:
-		// the Trash, a stored server, the admin interface, the Disks page and
-		// the Profile page are only shown to a session, so each is returned
-		// to after a login and left after a logout
+	case actionTrash, actionRemote, admin.ActionPage, actionDisks, actionRadio, actionProfile:
+		// the Trash, a stored server, the admin interface, the Disks page,
+		// the Radio page and the Profile page are only shown to a session, so
+		// each is returned to after a login and left after a logout
 		if action == actionLogin {
 			query.Set(returnParam, query.Get(sessionParam))
 		}
@@ -325,6 +327,9 @@ func (s *Server) sessionViewFor(set *settings, r *http.Request, cred credential)
 		}
 		if offersDisks(set, cred) {
 			who.Disks = disksURL()
+		}
+		if s.offersRadio(set, cred) {
+			who.Radio = radioURL()
 		}
 		if s.admits(set, cred) {
 			who.Admin = adminURL(r.URL)

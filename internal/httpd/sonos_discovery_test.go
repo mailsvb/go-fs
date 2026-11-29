@@ -6,6 +6,9 @@ import (
 	"time"
 )
 
+// the servers of the tests search for speakers only when a test asks them to
+func init() { sonosInBackground = false }
+
 // TestSonosSpeakersAreKeptBetweenSearches has a request take the speakers
 // the last search found, without searching, and a speaker that stops
 // answering forgotten after sonosMissLimit searches.

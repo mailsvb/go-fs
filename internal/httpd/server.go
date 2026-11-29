@@ -536,11 +536,13 @@ func (s *Server) Start(ctx context.Context) error {
 	}()
 	// the speakers are searched for in the background, so that no request
 	// waits for a search; see sonos_discovery.go
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		s.runSonosDiscovery(ctx)
-	}()
+	if sonosInBackground {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			s.runSonosDiscovery(ctx)
+		}()
+	}
 	return nil
 }
 
@@ -737,6 +739,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// so does the Disks page, whose disks are no files of the served folder
 	if action := disksPageAction(r); action != "" {
 		s.handleDisks(set, w, r, action)
+		return
+	}
+
+	// and the Radio page, which keeps the stations of the radio
+	// repositories whether or not the files are served
+	if action := radioPageAction(r); action != "" {
+		s.handleRadio(set, w, r, action)
 		return
 	}
 
