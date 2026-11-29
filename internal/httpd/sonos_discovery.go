@@ -67,10 +67,6 @@ type sonosState struct {
 	// sessions are the queues groups play; see sonos_session.go.
 	sessions sonosSessions
 
-	// kick has the background search run at once rather than after its
-	// interval.
-	kick chan struct{}
-
 	mu     sync.Mutex
 	client *sonos.Client
 	groups []sonos.Group
@@ -330,27 +326,7 @@ func (s *Server) runSonosDiscovery(ctx context.Context) {
 		case <-s.done:
 			timer.Stop()
 			return
-		case <-s.sonos.kickChan():
-			timer.Stop()
 		case <-timer.C:
 		}
-	}
-}
-
-// kickChan is the channel that has the background search run at once.
-func (st *sonosState) kickChan() chan struct{} {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.kick == nil {
-		st.kick = make(chan struct{}, 1)
-	}
-	return st.kick
-}
-
-// searchSoon has the background search run at once, without waiting for it.
-func (st *sonosState) searchSoon() {
-	select {
-	case st.kickChan() <- struct{}{}:
-	default:
 	}
 }

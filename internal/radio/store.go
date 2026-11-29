@@ -296,7 +296,8 @@ func Save(onDisk string, change Change) (Entry, error) {
 		return Entry{}, err
 	}
 
-	// the logo follows the station, or is replaced, or removed
+	// the logo follows the station, or is replaced, or removed; what it
+	// ends up as is read back below
 	logo := ""
 	if was != nil {
 		logo = was.Logo
@@ -309,18 +310,15 @@ func Save(onDisk string, change Change) (Entry, error) {
 		if err := writeFile(filepath.Join(onDisk, base+logoExt), change.Logo); err != nil {
 			return Entry{}, err
 		}
-		logo = base + logoExt
 	case change.DropLogo && logo != "":
 		if err := os.Remove(filepath.Join(onDisk, logo)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return Entry{}, err
 		}
-		logo = ""
 	case logo != "" && strings.TrimSuffix(logo, filepath.Ext(logo)) != base:
 		moved := base + strings.ToLower(filepath.Ext(logo))
 		if err := os.Rename(filepath.Join(onDisk, logo), filepath.Join(onDisk, moved)); err != nil {
 			return Entry{}, err
 		}
-		logo = moved
 	}
 	if was != nil && !strings.EqualFold(was.File, file) {
 		if err := os.Remove(filepath.Join(onDisk, was.File)); err != nil && !errors.Is(err, os.ErrNotExist) {
