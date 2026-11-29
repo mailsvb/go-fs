@@ -598,7 +598,13 @@ speaker can seek. Unlike a share link it runs out by itself, twelve hours after
 it was handed out. It stops working as soon as the file changes, and while
 `http.services.sonos` is off.
 
-The server finds the speakers by SSDP: it sends a search to
+The server searches for the speakers in the background while
+`http.services.sonos` is on: at its start, and then every
+`http.services.sonosDiscoveryInterval` seconds, 60 by default. The dialog,
+a bearer token and [Home Assistant](HOMEASSISTANT.md) take the speakers from
+what the last search found, so none of them waits for a search; only a
+request that comes before the first search has ended does, and **Search
+again** searches at once. A search goes by SSDP: it sends a search to
 `239.255.255.250:1900` on every interface that takes multicast and waits two
 seconds for the answers. It then asks one speaker of each household how the
 rooms are grouped. When neither the search nor `http.services.sonosSpeakers` finds a
@@ -611,8 +617,12 @@ come from the speakers rather than from the group the search went to. A
 network the server is not on, a VLAN of its own say, is reached by naming its
 speakers in `http.services.sonosSpeakers`, as `"192.168.20.31"` or
 `"192.168.20.31:1400"`, which are asked directly; one speaker of a household
-is enough, as it knows every room. What
-was found is kept for 30 seconds. The server only talks to the speakers it
+is enough, as it knows every room. A speaker found before that a search
+misses is asked directly, at the address it had, since an answer is easily
+lost on a busy wireless network; one that does not answer that either is
+left out of the rooms, and forgotten after three searches in a row. How the
+rooms are grouped is asked again, of one speaker of each household, when
+what the server was told is more than five seconds old. The server only talks to the speakers it
 found or that `http.services.sonosSpeakers` names, and believes an answer to its search
 only where the speaker's description is on the address the answer came from,
 at port 1400. The dialog names a room by its id and never by an address.

@@ -1,9 +1,10 @@
 # Repositories
 
 go-fs can host an rpm repository for zypper and dnf, an
-[F-Droid repository](#f-droid-repository) for Android, or a music library for
+[F-Droid repository](#f-droid-repository) for Android, a music library for
 [Jellyfin](#jellyfin-music-library) or
-[OpenSubsonic](#opensubsonic-music-library) clients, in a folder it
+[OpenSubsonic](#opensubsonic-music-library) clients, or
+[internet radio stations](#radio-repository), in a folder it
 serves over HTTP, and keep it up to date by itself. Put an rpm into the folder over any of
 the servers (an HTTP `PUT`, S3, FTP, SFTP, TFTP) or copy it there on disk. At
 the next look at the folder, go-fs:
@@ -140,7 +141,7 @@ type = "jellyfin"
 folder = "/music"
 title = "Our music"             # optional, the library's name in the clients; name when not set
 url = "https://files.example.com"   # optional, the address the admin page tells clients to add
-radio = true                    # optional, list the station files as a Radio library
+homeAssistant = true            # optional, Home Assistant browses and plays it, see below
 ```
 
 It differs from the package repositories in these ways:
@@ -265,14 +266,26 @@ and an account sees the tracks it may read. Where it differs:
 The record of a library on the REPOSITORY tab shows how many tracks and
 albums it has, and the address clients add.
 
-## Internet radio stations
+## Radio repository
 
-A jellyfin or a subsonic repository that sets `radio = true` lists the
-station files in its folder as stations.
+With `type = "radio"` the folder keeps internet radio stations, which the
+**Radio** page adds, edits and removes, and [Home Assistant](HOMEASSISTANT.md)
+plays on Sonos speakers.
 
-- **Station files:** a `.m3u`, `.m3u8`, `.pls` or `.strm` file that names
-  the `http` or `https` stream of a station. The station is named after the
-  file. The first stream of the file is played:
+```toml
+[[repositories]]
+name = "radio"
+type = "radio"
+folder = "/radio"
+title = "Sender"                # optional, what the Radio page and Home Assistant show; name when not set
+homeAssistant = true            # optional, Home Assistant browses and plays the stations
+```
+
+- **Station files:** a station is a `.m3u`, `.m3u8`, `.pls` or `.strm` file
+  directly in the folder that names the `http` or `https` stream of a
+  station; subfolders are not looked into. The first stream of the file is
+  played. The station is named by the title the playlist gives it,
+  `#EXTINF` or `Title1`, or else after the file:
 
   ```text
   #EXTM3U
@@ -280,40 +293,66 @@ station files in its folder as stations.
   https://wdr-1live-diggi.icecastssl.wdr.de/wdr/1live/diggi/mp3/128/stream.mp3
   ```
 
-- **Logos:** an image with the station's name beside it is its logo, `.jpg`,
-  `.jpeg`, `.png` or `.webp`, whatever its case, such as `1LIVE DIGGI.png`.
+- **Logos:** an image with the name of the station file beside it is its
+  logo, `.png`, `.jpg`, `.jpeg` or `.webp`, whatever its case, such as
+  `1LIVE DIGGI.png` beside `1LIVE DIGGI.m3u`.
 - **What is skipped:** a playlist of files on disk, or one that is an HLS
   stream's own playlist, is not a station. It is listed among the
-  repository's skipped files.
-- **Jellyfin clients and Home Assistant** see a second library, **Radio**,
-  whose albums are the folders of the station files. It has no artists or
-  genres, and its stations are left out of the lists of every library's
-  tracks. A repository with stations and no audio files has the Radio
-  library alone, not an empty music library beside it.
-  - A station is a track of no length, played as `.mp3` unless its URL ends
-    in `.aac`, `.ogg`, `.opus` or `.flac`.
-  - Playing it answers `302` to the stream itself, so the player fetches the
-    stream and its titles. go-fs never connects to a station.
-  - Downloading it gives the station file.
-- **OpenSubsonic clients** get the stations from `getInternetRadioStations`,
-  with their streams, and play the stream themselves. Stations can't be
-  created or changed from a client.
+  repository's skipped files, and on the Radio page.
+- **Nothing is removed or signed.** There is no `signingKey`, and `keep` is 0.
+  A radio repository may share its folder, or a folder of it, with a
+  jellyfin or a subsonic repository, which leave the station files alone.
 
-Who may read a station file sees its station. The record on the REPOSITORY
-tab counts the stations apart from the tracks.
+### The Radio page
+
+**Radio** in the menu in the corner of every page, beside Files and
+Registry, opens the Radio page for an account, logged in through the form,
+that may read the folder of a radio repository. It lists the stations of each
+radio repository the account may read, with their logos, streams and kinds,
+and works whether or not `http.services.files` is on.
+
+- **Add station** asks for the name, the address of the stream and,
+  optionally, a logo: a PNG, JPEG or WebP image of at most 2 MiB. It takes an
+  account that may create files in the folder.
+- **Edit** changes them, and replaces or removes the logo. It takes an
+  account that may overwrite files there.
+- **Remove** removes the station file and its logo. It takes an account that
+  may delete files there.
+
+A station saved here is written as an `.m3u`, named after the station, with
+the name in its `#EXTINF` line, which a file name cannot always hold: `/`,
+`\`, `:` and the like are `_` in the file's name. A station put into the
+folder by hand keeps its file until it is edited here, when it is written
+anew as an `.m3u` and its logo renamed along. Two stations of a repository
+cannot have the same name, whatever its case.
+
+The record of the repository on the REPOSITORY tab counts its stations.
+
+### Removed: radio in a music library
+
+Before, a jellyfin or a subsonic repository that set `radio = true` listed
+the station files in its folder as a second library, Radio. It does no
+longer: the stations are kept by a radio repository, and a file that still
+sets `radio` is read with the key left aside. Jellyfin clients see no Radio
+library, and `getInternetRadioStations` answers OpenSubsonic clients an
+empty list. To keep the stations, add a radio repository on the folder that
+holds them, or move them into one.
 
 ## Home Assistant
 
-[Home Assistant](https://www.home-assistant.io) plays the library and the
-stations on its media players, Sonos speakers included, through its
-**Jellyfin** integration:
+The **go-fs card** for Home Assistant dashboards plays the stations of a radio
+repository and the music of a jellyfin or a subsonic repository that set
+`homeAssistant` on Sonos speakers, and controls them: see
+[Home Assistant](HOMEASSISTANT.md).
+
+Home Assistant also plays a library on its media players, Sonos speakers
+included, through its **Jellyfin** integration:
 
 - **Set up the integration:** add the Jellyfin integration with the address
   of the HTTP server, such as `http://192.168.0.10:9080`, and an account of
   go-fs.
 - **What it shows:** the media browser shows the libraries, by artist, then
-  album, then track, and the Radio library by folder. Home Assistant plays
-  single tracks and stations, not whole albums. It tells a track's type by
+  album, then track. Home Assistant plays single tracks, not whole albums. It tells a track's type by
   its extension, which go-fs gives as the file's name in `Path`.
 - **Use an account of its own** that may only read the music. Home
   Assistant hands a speaker the URL of the stream with the account's

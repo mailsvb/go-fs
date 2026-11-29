@@ -374,8 +374,14 @@ What a token may do is set on its own entry:
 - **`allowSonos`:** the token has Sonos speakers play the audio files and
   folders it may read, through [`?go-fs=sonos`](BROWSER.md#playing-on-sonos),
   as a session does from the listing. It needs `http.services.sonos` and
-  `allowUserFileRetrieve`. [Home Assistant](REPOSITORIES.md#home-assistant)
-  uses it.
+  `allowUserFileRetrieve`. A `rest_command` of
+  [Home Assistant](REPOSITORIES.md#home-assistant) uses it.
+- **`allowHomeAssistant`:** the token uses the
+  [Home Assistant API](HOMEASSISTANT.md#the-api) below `/.go-fs/ha/api/`,
+  which the go-fs card calls: it browses the radio, jellyfin and subsonic
+  repositories that set `homeAssistant`, plays them on Sonos speakers and
+  controls every speaker go-fs finds, whatever its `paths`. Controlling the
+  speakers needs `http.services.sonos`.
 
 Only the HTTP server accepts tokens. FTP, SFTP and TFTP never see them.
 
