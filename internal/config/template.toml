@@ -332,6 +332,10 @@ isAdmin = true
 # may send it as "Authorization: Bearer <token>" on every registry request.
 # Independent of paths. False when not set.
 # allowRegistry = true
+# Whether the token may have Sonos speakers play the audio files, and folders
+# of them, that it may read, through ?go-fs=sonos: what Home Assistant calls.
+# Needs http.services.sonos and allowUserFileRetrieve. False when not set.
+# allowSonos = true
 
 # Remote servers the file listing sends files to, one table per server. The
 # Send File dialog lists them by name, beside Manual, which asks for a login
@@ -491,6 +495,11 @@ isAdmin = true
 # The image the F-Droid app shows of an fdroid repository, a .png, .jpg or
 # .webp in its folder, by its path in it.
 # icon = "/icon.png"
+# For a jellyfin or a subsonic repository: list the .m3u, .m3u8, .pls and
+# .strm files in its folder that name the stream of an internet radio station
+# as a library of their own, Radio, with an image of the same name as the
+# station's logo. Clients are sent to the stream itself. False when not set.
+# radio = true
 
 # Syncs keep a folder the servers serve and a folder of a stored server
 # alike, on a schedule, one table per sync. They are added and edited in the
@@ -795,7 +804,8 @@ webdavClients = ["Microsoft-WebDAV-MiniRedir", "WebDAVFS", "WebDAVLib", "Microso
 jellyfinDiscovery = false
 
 # Offer "Play on Sonos" on the audio files of the listing (MP3, AAC, FLAC,
-# Ogg and WAV), to a session of an account that may read them. The server
+# Ogg and WAV), to a session of an account that may read them, and to a
+# bearer token that sets allowSonos. The server
 # finds the speakers of the local network by SSDP, on UDP port 1900, and
 # tells the one chosen to play the file. The speaker then fetches it from
 # this server, by a link that needs no login and lasts twelve hours, at

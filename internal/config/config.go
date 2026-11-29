@@ -342,6 +342,9 @@ type Permissions struct {
 	// Registry lets a bearer token use the container registry; accounts set
 	// User.Registry instead.
 	Registry bool
+	// Sonos lets a bearer token have Sonos speakers play the files it may
+	// read; accounts do so from a session instead.
+	Sonos bool
 }
 
 // Token is a bearer token for the HTTP server: a credential a script or an API
@@ -386,6 +389,13 @@ type Token struct {
 	// script may send it as the bearer token of every registry request. It is
 	// independent of paths and of the rights above.
 	AllowRegistry *bool `toml:"allowRegistry,omitempty"`
+
+	// AllowSonos lets the token have Sonos speakers play the audio files it
+	// may read, through ?go-fs=sonos, as a session does from the listing:
+	// what Home Assistant calls to play a file or a folder. It needs
+	// http.services.sonos as well, and allowUserFileRetrieve on the paths
+	// played.
+	AllowSonos *bool `toml:"allowSonos,omitempty"`
 }
 
 // Permissions resolves the token entry the way User.Permissions resolves an
@@ -400,6 +410,7 @@ func (t Token) Permissions() Permissions {
 		FolderCreate:  boolOr(t.AllowUserFolderCreate, false),
 		SelfUpdate:    boolOr(t.AllowSelfUpdate, false),
 		Registry:      boolOr(t.AllowRegistry, false),
+		Sonos:         boolOr(t.AllowSonos, false),
 	}
 }
 

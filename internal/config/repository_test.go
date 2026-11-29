@@ -148,6 +148,7 @@ func TestFDroidRepositories(t *testing.T) {
 			r.Icon = ""
 			r.Description = "x"
 		}, "description is for an fdroid repository only"},
+		{"radio on fdroid", func(r *Repository) { r.Radio = true }, "radio is for a jellyfin or a subsonic repository only"},
 	}
 	for _, c := range cases {
 		cfg := servingConfig(folder)
@@ -233,6 +234,13 @@ func TestSubsonicRepositories(t *testing.T) {
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("a valid subsonic repository is refused: %v", err)
 	}
+	withRadio := good
+	withRadio.Radio = true
+	valid.Repositories = []Repository{withRadio}
+	if err := valid.Validate(); err != nil {
+		t.Errorf("a subsonic repository with radio is refused: %v", err)
+	}
+	valid.Repositories = []Repository{good}
 	if got := valid.Resolved().HTTP.SubsonicFolders; len(got) != 1 || got[0] != "/music" {
 		t.Errorf("the folders the http server protects = %q", got)
 	}

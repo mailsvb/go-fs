@@ -93,14 +93,14 @@ type Response struct {
 
 	// what go-fs keeps none of, answered empty so that a client shows
 	// nothing rather than an error
-	Playlists             *Empty `xml:"playlists,omitempty" json:"playlists,omitempty"`
-	Bookmarks             *Empty `xml:"bookmarks,omitempty" json:"bookmarks,omitempty"`
-	InternetRadioStations *Empty `xml:"internetRadioStations,omitempty" json:"internetRadioStations,omitempty"`
-	Podcasts              *Empty `xml:"podcasts,omitempty" json:"podcasts,omitempty"`
-	NewestPodcasts        *Empty `xml:"newestPodcasts,omitempty" json:"newestPodcasts,omitempty"`
-	Shares                *Empty `xml:"shares,omitempty" json:"shares,omitempty"`
-	Videos                *Empty `xml:"videos,omitempty" json:"videos,omitempty"`
-	ChatMessages          *Empty `xml:"chatMessages,omitempty" json:"chatMessages,omitempty"`
+	Playlists             *Empty                 `xml:"playlists,omitempty" json:"playlists,omitempty"`
+	Bookmarks             *Empty                 `xml:"bookmarks,omitempty" json:"bookmarks,omitempty"`
+	InternetRadioStations *InternetRadioStations `xml:"internetRadioStations,omitempty" json:"internetRadioStations,omitempty"`
+	Podcasts              *Empty                 `xml:"podcasts,omitempty" json:"podcasts,omitempty"`
+	NewestPodcasts        *Empty                 `xml:"newestPodcasts,omitempty" json:"newestPodcasts,omitempty"`
+	Shares                *Empty                 `xml:"shares,omitempty" json:"shares,omitempty"`
+	Videos                *Empty                 `xml:"videos,omitempty" json:"videos,omitempty"`
+	ChatMessages          *Empty                 `xml:"chatMessages,omitempty" json:"chatMessages,omitempty"`
 }
 
 // Error is what a call that failed says of why.
@@ -205,6 +205,18 @@ type Directory struct {
 // Genres are the genres of the libraries.
 type Genres struct {
 	Genre []Genre `xml:"genre" json:"genre,omitempty"`
+}
+
+// InternetRadioStations are the stations of the radio libraries.
+type InternetRadioStations struct {
+	Station []InternetRadioStation `xml:"internetRadioStation" json:"internetRadioStation,omitempty"`
+}
+
+// InternetRadioStation is a station, by the stream a client plays itself.
+type InternetRadioStation struct {
+	ID        string `xml:"id,attr" json:"id"`
+	Name      string `xml:"name,attr" json:"name"`
+	StreamURL string `xml:"streamUrl,attr" json:"streamUrl"`
 }
 
 // Genre is a genre, by how many tracks and albums have it.

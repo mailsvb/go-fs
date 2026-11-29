@@ -362,6 +362,10 @@ func (j *jellyfinRequest) hls(id string) {
 	if !ok {
 		return
 	}
+	if t.Station != nil {
+		http.Error(j.w, "a station is played from its stream, not in segments", http.StatusUnsupportedMediaType)
+		return
+	}
 	if t.Container != "mp3" && t.Container != "aac" {
 		j.s.log.Debug("jellyfin cannot stream as HLS without transcoding, turn transcoding off in the client",
 			"user", j.user.name, "file", t.Virtual(), "container", t.Container, "client", j.client.Client)

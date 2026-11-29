@@ -140,6 +140,7 @@ type = "jellyfin"
 folder = "/music"
 title = "Our music"             # optional, the library's name in the clients; name when not set
 url = "https://files.example.com"   # optional, the address the admin page tells clients to add
+radio = true                    # optional, list the station files as a Radio library
 ```
 
 It differs from the package repositories in these ways:
@@ -256,10 +257,90 @@ and an account sees the tracks it may read. Where it differs:
   scrobble counts a play of the track, at the time the client says, and goes
   into the account's history; a "now playing" scrobble counts nothing.
 - **Not kept:** ratings, playlists, the play queue, bookmarks, podcasts,
-  radio stations, shares and lyrics. A client sees none of them, and is told
+  shares and lyrics. A client sees none of them, and is told
   that saving a rating, a play queue or a bookmark worked. Creating a
   playlist or a share is refused. Artist biographies, similar songs and top
   songs are empty.
 
 The record of a library on the REPOSITORY tab shows how many tracks and
 albums it has, and the address clients add.
+
+## Internet radio stations
+
+A jellyfin or a subsonic repository that sets `radio = true` lists the
+station files in its folder as stations.
+
+- **Station files:** a `.m3u`, `.m3u8`, `.pls` or `.strm` file that names
+  the `http` or `https` stream of a station. The station is named after the
+  file. The first stream of the file is played:
+
+  ```text
+  #EXTM3U
+  #EXTINF:-1,1LIVE diggi
+  https://wdr-1live-diggi.icecastssl.wdr.de/wdr/1live/diggi/mp3/128/stream.mp3
+  ```
+
+- **Logos:** an image with the station's name beside it is its logo, `.jpg`,
+  `.jpeg`, `.png` or `.webp`, whatever its case, such as `1LIVE DIGGI.png`.
+- **What is skipped:** a playlist of files on disk, or one that is an HLS
+  stream's own playlist, is not a station. It is listed among the
+  repository's skipped files.
+- **Jellyfin clients and Home Assistant** see a second library, **Radio**,
+  whose albums are the folders of the station files. It has no artists or
+  genres, and its stations are left out of the lists of every library's
+  tracks.
+  - A station is a track of no length, played as `.mp3` unless its URL ends
+    in `.aac`, `.ogg`, `.opus` or `.flac`.
+  - Playing it answers `302` to the stream itself, so the player fetches the
+    stream and its titles. go-fs never connects to a station.
+  - Downloading it gives the station file.
+- **OpenSubsonic clients** get the stations from `getInternetRadioStations`,
+  with their streams, and play the stream themselves. Stations can't be
+  created or changed from a client.
+
+Who may read a station file sees its station. The record on the REPOSITORY
+tab counts the stations apart from the tracks.
+
+## Home Assistant
+
+[Home Assistant](https://www.home-assistant.io) plays the library and the
+stations on its media players, Sonos speakers included, through its
+**Jellyfin** integration:
+
+- **Set up the integration:** add the Jellyfin integration with the address
+  of the HTTP server, such as `http://192.168.0.10:9080`, and an account of
+  go-fs.
+- **What it shows:** the media browser shows the libraries, by artist, then
+  album, then track, and the Radio library by folder. Home Assistant plays
+  single tracks and stations, not whole albums. It tells a track's type by
+  its extension, which go-fs gives as the file's name in `Path`.
+- **Use an account of its own** that may only read the music. Home
+  Assistant hands a speaker the URL of the stream with the account's
+  Jellyfin token in its query, over plain `http` where the speaker can't
+  check a certificate, so anyone on the network who sees that URL can play
+  with the account for the year the token lasts.
+
+To play a whole folder in order on a set of Sonos speakers, Home Assistant
+calls go-fs's own [Play on Sonos](BROWSER.md#playing-on-sonos) instead:
+
+- **Its own token:** a bearer token, with `paths` that cover the music,
+  `allowUserFileRetrieve` and `allowSonos`, and `http.services.sonos = true`.
+- **The call:** a `rest_command` posts the rooms to the folder:
+
+```yaml
+rest_command:
+  gofs_play_folder:
+    url: "http://192.168.0.10:9080{{ folder }}?go-fs=sonos&sonos=play"
+    method: post
+    headers:
+      Authorization: !secret gofs_sonos_token
+    content_type: application/json
+    payload: '{"rooms": {{ rooms | to_json }}, "volume": {{ volume | default(15) }}}'
+```
+
+- **Calling it from a script:** call it with `folder: /music/Weihnachten/`
+  (its path, URL-encoded where it has spaces) and `rooms: ["Wohnzimmer",
+  "Küche"]`, and store the secret as `"Bearer gofs_…"`.
+- **What go-fs does:** it groups the rooms, plays the folder's audio files by
+  name and moves on to the next file itself, as the queue the listing starts
+  does.

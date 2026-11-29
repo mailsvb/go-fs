@@ -979,3 +979,57 @@ func TestJellyfinLogout(t *testing.T) {
 		t.Errorf("a token logged out with, without a store, got %d", status)
 	}
 }
+
+// TestJellyfinServesHomeAssistant browses as Home Assistant's Jellyfin media
+// source does, and plays a track as a Sonos speaker it hands the URL to does:
+// with the token in the query and no header.
+func TestJellyfinServesHomeAssistant(t *testing.T) {
+	server, library := newJellyfinServer(t, nil)
+	token := jfToken(t, server, "john", "doe")
+
+	var folders struct {
+		Items []struct{ Id, Name, Type, CollectionType string }
+	}
+	decode(t, jf(t, server, http.MethodGet, "/Library/MediaFolders", token, nil), &folders)
+	if len(folders.Items) != 1 || folders.Items[0].CollectionType != "music" || folders.Items[0].Type != "CollectionFolder" {
+		t.Fatalf("the libraries %+v", folders.Items)
+	}
+	artists := jfList(t, server, "/Artists/AlbumArtists?ParentId="+folders.Items[0].Id, token)
+	var band string
+	for _, a := range artists.Items {
+		if a.Name == "The Band" {
+			band = a.Id
+		}
+	}
+	if band == "" {
+		t.Fatalf("the album artists %q", artists.names())
+	}
+	albums := jfList(t, server, "/Users/x/Items?AlbumArtistIds="+band+"&IncludeItemTypes=MusicAlbum&Recursive=true", token)
+	if names := albums.names(); len(names) != 1 || names[0] != "First" {
+		t.Fatalf("the albums of the band %q", names)
+	}
+	tracks := jfList(t, server, "/Users/x/Items?ParentId="+albums.Items[0].Id+
+		"&IncludeItemTypes=Audio&Recursive=true&Fields=MediaSources", token)
+	if len(tracks.Items) != 2 {
+		t.Fatalf("the tracks %q", tracks.names())
+	}
+	for _, track := range tracks.Items {
+		if len(track.MediaSources) != 1 || !strings.HasSuffix(track.MediaSources[0].Path, ".mp3") ||
+			strings.Contains(track.MediaSources[0].Path, "/") {
+			t.Errorf("%s: media sources %+v", track.Name, track.MediaSources)
+		}
+	}
+	flac := jfTrack(t, library, "Solo song")
+	var info struct{ MediaSources []jellyfin.MediaSource }
+	decode(t, jf(t, server, http.MethodGet, "/Items/"+flac.ID+"/PlaybackInfo", token, nil), &info)
+	if len(info.MediaSources) != 1 || info.MediaSources[0].Path != "song.flac" {
+		t.Errorf("playback info %+v", info.MediaSources)
+	}
+
+	// the URL jellyfin_apiclient_python makes, as the speaker fetches it
+	one := tracks.Items[0].Id
+	res, body := get(t, server, "/Audio/"+one+"/universal?UserId=u&DeviceId=ha&MaxStreamingBitrate=140000000&api_key="+token)
+	if res.StatusCode != http.StatusOK || len(body) == 0 {
+		t.Errorf("the speaker got %d, %d bytes", res.StatusCode, len(body))
+	}
+}

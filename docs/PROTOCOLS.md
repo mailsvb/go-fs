@@ -371,6 +371,11 @@ What a token may do is set on its own entry:
 - **`allowRegistry`:** the token pushes to, pulls from and deletes from the
   [container registry](REGISTRY.md) as an account that sets `registry` does,
   whatever its `paths`: `docker login host:8443 -u ci -p gofs_…` (any username).
+- **`allowSonos`:** the token has Sonos speakers play the audio files and
+  folders it may read, through [`?go-fs=sonos`](BROWSER.md#playing-on-sonos),
+  as a session does from the listing. It needs `http.services.sonos` and
+  `allowUserFileRetrieve`. [Home Assistant](REPOSITORIES.md#home-assistant)
+  uses it.
 
 Only the HTTP server accepts tokens. FTP, SFTP and TFTP never see them.
 

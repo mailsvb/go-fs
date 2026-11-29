@@ -2,6 +2,7 @@ package jellyfin
 
 import (
 	"cmp"
+	"path"
 	"strings"
 	"time"
 )
@@ -95,12 +96,15 @@ type UserData struct {
 // file as it is. Nothing is transcoded. Finamp reads every flag of it and of
 // its streams as a bool, and fails on one that is missing.
 type MediaSource struct {
-	Protocol                string        `json:"Protocol"`
-	ID                      string        `json:"Id"`
-	Type                    string        `json:"Type"`
-	Container               string        `json:"Container"`
-	Size                    int64         `json:"Size"`
-	Name                    string        `json:"Name"`
+	Protocol  string `json:"Protocol"`
+	ID        string `json:"Id"`
+	Type      string `json:"Type"`
+	Container string `json:"Container"`
+	Size      int64  `json:"Size"`
+	Name      string `json:"Name"`
+	// Path is the file's name, not where it is: Home Assistant guesses the
+	// type of a track from its extension, and plays none it cannot.
+	Path                    string        `json:"Path"`
 	IsRemote                bool          `json:"IsRemote"`
 	ETag                    string        `json:"ETag"`
 	RunTimeTicks            int64         `json:"RunTimeTicks,omitempty"`
@@ -247,6 +251,11 @@ func (d Describer) Item(item Item) BaseItem {
 		b.NormalizationGain = v.Gain
 		b.AlbumNormalizationGain = cmp.Or(v.AlbumGain, v.Album.Gain)
 		b.MediaSources = []MediaSource{d.MediaSource(v)}
+		if v.Station != nil {
+			// a stream has no end, and no file to keep
+			b.CanDownload = false
+			b.LocationType = "Remote"
+		}
 	}
 	return b
 }
@@ -280,6 +289,16 @@ func (d Describer) UserData(item Item) UserData {
 
 // MediaSource describes the file of a track, which is played as it is.
 func (d Describer) MediaSource(t *Track) MediaSource {
+	if t.Station != nil {
+		codec := strings.TrimPrefix(t.Station.Ext, ".")
+		return MediaSource{
+			Protocol: "Http", ID: t.ID, Type: "Default", Container: codec, Name: t.Name,
+			Path: t.Name + t.Station.Ext, IsRemote: true, ETag: tagOf(t.ID, t.ModTime),
+			SupportsDirectStream: true, SupportsDirectPlay: true, IsInfiniteStream: true,
+			MediaAttachments: []any{}, Formats: []string{},
+			MediaStreams: []MediaStream{{Codec: codec, Type: "Audio", IsDefault: true, DisplayTitle: codec}},
+		}
+	}
 	layout := ""
 	switch t.Channels {
 	case 1:
@@ -289,6 +308,7 @@ func (d Describer) MediaSource(t *Track) MediaSource {
 	}
 	return MediaSource{
 		Protocol: "File", ID: t.ID, Type: "Default", Container: container(t), Size: t.Size, Name: t.Name,
+		Path: fileName(t.Href),
 		ETag: tagOf(t.ID, t.ModTime), RunTimeTicks: ticks(t.Duration), SupportsDirectStream: true,
 		SupportsDirectPlay: true, SupportsProbing: true, Bitrate: t.Bitrate,
 		MediaAttachments: []any{}, Formats: []string{},
@@ -299,12 +319,25 @@ func (d Describer) MediaSource(t *Track) MediaSource {
 }
 
 // container is the container of a track as Jellyfin names it, which calls
-// an Opus file Ogg, as it is.
+// an Opus file Ogg, as it is; a station's is what its stream is played as.
 func container(t *Track) string {
+	if t.Station != nil {
+		return strings.TrimPrefix(t.Station.Ext, ".")
+	}
 	if t.Container == "opus" {
 		return "ogg"
 	}
 	return t.Container
+}
+
+// fileName is the name of a track's file as clients are told it: an Ogg
+// file named .oga, which Python's table of types does not know, as .ogg.
+func fileName(href string) string {
+	name := path.Base(href)
+	if ext := path.Ext(name); strings.EqualFold(ext, ".oga") {
+		name = strings.TrimSuffix(name, ext) + ".ogg"
+	}
+	return name
 }
 
 func nameID(item Item) NameID { return NameID{Name: item.ItemName(), ID: item.ItemID()} }
