@@ -9,11 +9,23 @@ speakers, and controls every speaker go-fs finds.
 
 The card has a tab for the speakers and one for each repository:
 
-- **Speakers:** every group of speakers, with what it plays, how far into
-  it, and the station or the place in the queue. Play and pause, the previous
-  and the next file of a queue go-fs plays, stop, and the volume and mute of
-  the group. Under **Rooms**, the volume and mute of each room, a room
-  leaving its group, another room joining it, and **Ungroup**.
+- **Speakers:** one group of speakers at a time, picked in a row of the
+  groups above it where there are several: at first the one that plays, or
+  else the one of `default_speaker`. It shows what the group plays, with
+  the logo of the station or the cover of the album where go-fs played it,
+  how far into it, and the place in the queue. Below are the volume −,
+  previous, play and pause (stop for a station), next and volume + buttons,
+  and the volume of the group.
+
+  Under it are all rooms, each with a tick, its own volume and mute. A
+  ticked room plays in the group; ticking another has it join, and
+  unticking one has it leave and play on its own. The bar of the room that
+  leads the group is orange.
+
+  The volume of the group shows the loudest of its rooms. Moving it, or
+  volume − and +, sets every room of the group to that volume. Moving the
+  volume of one room changes that room alone, so rooms keep volumes of
+  their own until the volume of the group moves again.
 - **A tab for each repository that sets `homeAssistant`**, named by its
   title. A radio repository shows its stations with their logos, and a music
   library its artists, their albums and the albums' tracks, with their
@@ -158,7 +170,7 @@ images; a `POST` takes JSON, and an endpoint that changes something answers
 | `tracks?source=&album=` or `&artist=` | GET | the tracks of an album or an artist, with `playable` |
 | `cover?source=&id=` | GET | the cover of an artist or an album |
 | `search?q=[&source=]` | GET | stations, artists, albums and tracks whose names hold `q`, at most 50 of each |
-| `speakers` | GET | the groups with their `state`, their rooms with their volume, the queue go-fs plays on each, and every speaker found |
+| `speakers` | GET | the groups with their `state`, their rooms with their volume, the queue go-fs plays on each, its `art` (the `logo` or the `cover` of what go-fs plays there, as `source` and `id`), and every speaker found |
 | `refresh` | POST | searches for the speakers at once, and answers as `speakers` |
 | `play` | POST | plays on `group` (and the groups of `join`), or on `rooms`: `source` and one of `station`, `track`, `album`, `artist`, with `index` and `volume` optional |
 | `pause`, `resume`, `stop` | POST | `{"group": "…"}` |

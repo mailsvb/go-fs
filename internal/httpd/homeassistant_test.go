@@ -45,6 +45,7 @@ func haServer(t *testing.T, tune func(*httpConfig)) (*testServer, *speaker, stri
 		sources = append(sources, jellyfin.Source{Href: href, Size: 5, ModTime: time.Now(), Track: audio.Track{
 			Title: strings.TrimSuffix(name[3:], filepath.Ext(name)), Artist: "Band", Album: "First", Number: i + 1}})
 	}
+	server.write(t, "music/Band/First/cover.png", string(audiotest.PNG))
 	onDisk := filepath.Join(server.base, "music")
 	jellyfin.Publish(config.RepositoryTypeJellyfin, jellyfin.Build("music", "Music", "/music", onDisk, sources,
 		jellyfin.Covers(onDisk, jellyfin.Folders([]string{"Band/First/01 One.mp3"})), time.Now()))
@@ -189,6 +190,12 @@ func TestHomeAssistantPlaysAStation(t *testing.T) {
 	if record := server.logs.find("http home assistant plays a station"); record == nil || record["user"] != "token:ha" {
 		t.Errorf("the play is logged as %v", record)
 	}
+	// the card shows the logo of the station the group plays
+	_, body = haAsk(t, server, plain, http.MethodGet, "speakers", nil)
+	view := haDecode[struct{ Groups []haGroupJSON }](t, body)
+	if art := view.Groups[0].Art; art == nil || art.Kind != "logo" || art.Source != "radio" || art.ID != "1LIVE.m3u" || art.V == 0 {
+		t.Errorf("the art of the station %+v: %s", art, body)
+	}
 	for name, asked := range map[string]haBody{
 		"a station that is not there":   {Rooms: []string{"Kitchen"}, Source: "radio", Station: "gone.m3u"},
 		"a repository that is not open": {Rooms: []string{"Kitchen"}, Source: "hidden", Station: "1LIVE.m3u"},
@@ -229,6 +236,8 @@ func TestHomeAssistantPlaysAnAlbumAndControlsTheSpeakers(t *testing.T) {
 	_, body = haAsk(t, server, plain, http.MethodGet, "speakers", nil)
 	if view := haDecode[struct{ Groups []haGroupJSON }](t, body); view.Groups[0].Session == nil {
 		t.Errorf("the speakers do not say go-fs plays a queue: %s", body)
+	} else if art := view.Groups[0].Art; art == nil || art.Kind != "cover" || art.Source != "music" || art.ID != l.Albums[0].ID {
+		t.Errorf("the art of the album %+v: %s", art, body)
 	}
 	if res, body := haAsk(t, server, plain, http.MethodPost, "previous", haBody{Group: group}); res.StatusCode != http.StatusNoContent {
 		t.Errorf("previous = %d %s", res.StatusCode, body)

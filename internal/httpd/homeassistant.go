@@ -603,7 +603,80 @@ type haGroupJSON struct {
 	Station bool `json:"station"`
 	// Session is the queue go-fs plays on the group, if it plays one.
 	Session *sonosSessionView `json:"session,omitempty"`
-	Error   string            `json:"error,omitempty"`
+	// Art is the image of what the group plays, where go-fs knows one.
+	Art   *haArtJSON `json:"art,omitempty"`
+	Error string     `json:"error,omitempty"`
+}
+
+// haArtJSON names the image of what a group plays: the logo of a station,
+// as logo asks for it, or the cover of an album, as cover does.
+type haArtJSON struct {
+	Kind   string `json:"kind"` // logo or cover
+	Source string `json:"source"`
+	ID     string `json:"id"`
+	// V changes with the image, so the card fetches it again.
+	V int64 `json:"v,omitempty"`
+}
+
+// haStation is a station Home Assistant had a group play, and the address
+// its speaker was told.
+type haStation struct {
+	source string
+	entry  radio.Entry
+	uri    string
+}
+
+// rememberStation keeps the station a group was told to play, for haArt.
+func (s *Server) rememberStation(lead, source string, entry radio.Entry) {
+	st := &s.sonos
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.stations == nil {
+		st.stations = map[string]haStation{}
+	}
+	st.stations[lead] = haStation{source: source, entry: entry, uri: sonos.StreamURI(entry.URL)}
+}
+
+// haArt is the image of what a group plays: the logo of the station Home
+// Assistant had it play, while it still plays that, or the cover of the
+// album of the track a queue of Home Assistant plays on it. nil where there
+// is none, as for what the Sonos app played.
+func (s *Server) haArt(set *settings, g sonos.Group, st sonos.State, ss *sonosSession) *haArtJSON {
+	if ss != nil {
+		name, href := ss.playing()
+		if name == "" || href == "" {
+			return nil
+		}
+		i := slices.IndexFunc(haSources(set), func(src config.MediaSource) bool { return src.Name == name })
+		if i < 0 {
+			return nil
+		}
+		lib := haLibrary(haSources(set)[i])
+		if lib == nil {
+			return nil
+		}
+		j := slices.IndexFunc(lib.Tracks, func(t *jellyfin.Track) bool { return t.Href == href })
+		if j < 0 || lib.Tracks[j].Album == nil {
+			return nil
+		}
+		if id := coverID(lib.Tracks[j].Album); id != "" {
+			return &haArtJSON{Kind: "cover", Source: name, ID: id}
+		}
+		return nil
+	}
+	if !sonos.IsStream(st.URI) {
+		return nil
+	}
+	s.sonos.mu.Lock()
+	played, ok := s.sonos.stations[g.Coordinator.UUID]
+	s.sonos.mu.Unlock()
+	if !ok || played.uri != st.URI || played.entry.Logo == "" {
+		return nil
+	}
+	if !slices.ContainsFunc(haSources(set), func(src config.MediaSource) bool { return src.Name == played.source }) {
+		return nil
+	}
+	return &haArtJSON{Kind: "logo", Source: played.source, ID: played.entry.File, V: played.entry.ModTime.UnixMilli()}
 }
 
 // speakers answers every group of speakers with what it does, and every
@@ -656,10 +729,16 @@ func (q *haRequest) writeSpeakers(groups []sonos.Group) {
 	}
 	wg.Wait()
 	for i, g := range groups {
-		if ss := q.s.sonosSessionOn(g); ss != nil {
+		ss := q.s.sonosSessionOn(g)
+		if ss != nil {
 			view := ss.view()
 			views[i].Session = &view
 		}
+		var st sonos.State
+		if views[i].State != nil {
+			st = *views[i].State
+		}
+		views[i].Art = q.s.haArt(q.set, g, st, ss)
 	}
 	writeJSON(q.w, http.StatusOK, map[string]any{"groups": views, "speakers": q.s.sonos.speakerList()})
 }
@@ -1000,6 +1079,7 @@ func (q *haRequest) play() {
 			q.s.sonosFailed(q.w, group, "play", err)
 			return
 		}
+		q.s.rememberStation(group.Coordinator.UUID, src.Name, station)
 		q.log.Info("http home assistant plays a station", "repository", src.Name, "station", station.Display(),
 			"stream", station.URL, "room", group.Coordinator.Room, "rooms", len(group.Members))
 		answer["title"] = station.Display()
