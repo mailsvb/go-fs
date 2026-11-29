@@ -84,10 +84,17 @@ func (s *Server) serveTrack(set *settings, w http.ResponseWriter, r *http.Reques
 // serveStation sends a player that asks for the stream of a station to the
 // stream itself. go-fs does not connect to a station: what the station file
 // names is the player's to fetch, with the title of what plays.
+//
+// The redirect has no type and no body, as a station's own has: a Sonos
+// speaker told to play the URL refuses an answer of type text/html, which
+// http.Redirect gives one, with UPnP error 714, Illegal MIME-Type, before it
+// follows it.
 func (s *Server) serveStation(set *settings, w http.ResponseWriter, r *http.Request, user *account,
 	t *jellyfin.Track, via, client string) {
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, t.Station.URL, http.StatusFound)
+	w.Header().Set("Location", t.Station.URL)
+	w.Header().Set("Content-Length", "0")
+	w.WriteHeader(http.StatusFound)
 	s.logFor(r).Info("http radio station", "user", user.name, "file", t.Virtual(), "station", t.Name,
 		"via", via, "client", client, "address", clientAddress(set, r))
 }
