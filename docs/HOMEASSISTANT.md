@@ -7,19 +7,28 @@ dashboards, the **go-fs card**. It plays the internet radio stations of a
 [subsonic](REPOSITORIES.md#opensubsonic-music-library) repository on Sonos
 speakers, and controls every speaker go-fs finds.
 
-The card has two views:
+The card has a tab for the speakers and one for each repository:
 
 - **Speakers:** every group of speakers, with what it plays, how far into
   it, and the station or the place in the queue. Play and pause, the previous
   and the next file of a queue go-fs plays, stop, and the volume and mute of
   the group. Under **Rooms**, the volume and mute of each room, a room
   leaving its group, another room joining it, and **Ungroup**.
-- **Browse:** the repositories that set `homeAssistant`. A radio repository
-  shows its stations with their logos, and a music library its artists,
-  their albums and the albums' tracks, with their covers. **Play on** at the
-  top picks the group, and a station, a track, **Play album** or **Play all**
-  of an artist plays there. A search finds stations, artists, albums and
-  tracks in every repository.
+- **A tab for each repository that sets `homeAssistant`**, named by its
+  title. A radio repository shows its stations with their logos, and a music
+  library its artists, their albums and the albums' tracks, with their
+  covers, each shown whole in its tile. Without such a repository the card
+  shows Speakers alone.
+
+  **Play on** at the top is a row of the rooms: pick one or several, and a
+  station, a track, **Play album** or **Play all** of an artist plays on
+  exactly those, grouped for it. A room that already leads others of those
+  picked leads the group, so a group picked as it is stays as it is. As a
+  tab is opened, the rooms of the group that plays are picked; while
+  nothing plays, those of `default_speaker`.
+
+  With `search: true`, a search box finds stations, artists, albums and
+  tracks in the repository of the tab.
 
 go-fs serves the card itself, at `/.go-fs/ha/gofs-card.js`. Nothing is
 installed into Home Assistant apart from the dashboard resource that loads
@@ -90,8 +99,18 @@ it, and a new go-fs brings a new card with it.
    url: https://files.example.com
    token: gofs_…
    title: Musik          # optional
-   view: speakers        # optional: speakers or browse
+   view: speakers        # optional: speakers, or the name or title of a repository
+   search: false         # optional: a search box on the tab of a repository
+   default_speaker: Küche          # optional: the rooms picked while nothing plays
+   ignore_speakers: [Bad, "Sub*"]  # optional: rooms the card leaves out
    ```
+
+   `default_speaker` and `ignore_speakers` take one room or a list, and
+   match the whole name of a room, whatever its case, with `*` for any
+   characters and `?` for one: `K*` picks every room whose name starts with
+   K, all of them together. An ignored room is shown neither under Speakers
+   nor in **Play on**, and a group of ignored rooms alone not at all. The
+   editor of the card asks for all of these.
 
 The card asks go-fs for the speakers every three seconds while it is in
 view. go-fs answers the card with `Cache-Control: no-cache`, so a new
