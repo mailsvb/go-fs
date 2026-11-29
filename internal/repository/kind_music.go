@@ -121,7 +121,13 @@ func (k *musicKind) write(entries []entry, now time.Time) error {
 	tracks, stations := split(entries)
 	covers := jellyfin.Covers(k.folder, k.folders(entries))
 	library := jellyfin.Build(k.repo.Name, k.repo.DisplayName(), k.repo.Folder, k.folder, tracks, covers, now)
-	jellyfin.Publish(k.repo.Type, library)
+	if len(tracks) == 0 && len(stations) > 0 {
+		// a folder of stations alone is the radio library, and not an empty
+		// one of music beside it, shown under the same title
+		jellyfin.Retire(k.repo.Type, k.repo.Name)
+	} else {
+		jellyfin.Publish(k.repo.Type, library)
+	}
 	if len(stations) > 0 {
 		logos := jellyfin.Logos(k.folder, hrefsOf(stations))
 		jellyfin.Publish(k.repo.Type, jellyfin.BuildRadio(k.radioName(), radioTitle, k.repo.Folder, k.folder,
