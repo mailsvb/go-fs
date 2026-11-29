@@ -76,46 +76,6 @@ func Folders(sources []string) []string {
 	return slices.Compact(dirs)
 }
 
-// Logos finds the logo beside each station file of hrefs, paths of the
-// repository's folder onDisk with forward slashes: the image of the same
-// name, whatever its case, such as "1LIVE.png" beside "1LIVE.m3u". A station
-// without one is left out.
-func Logos(onDisk string, hrefs []string) map[string]Cover {
-	found := map[string]Cover{}
-	byDir := map[string][]string{}
-	for _, href := range hrefs {
-		byDir[path.Dir(href)] = append(byDir[path.Dir(href)], href)
-	}
-	for dir, stations := range byDir {
-		entries, err := os.ReadDir(joinDisk(onDisk, dir))
-		if err != nil {
-			continue
-		}
-		for _, href := range stations {
-			name := path.Base(href)
-			base := strings.ToLower(strings.TrimSuffix(name, path.Ext(name)))
-			best, rank := Cover{}, len(coverTypes)
-			for _, e := range entries {
-				ext := strings.ToLower(path.Ext(e.Name()))
-				t := slices.Index(coverTypes, ext)
-				if !e.Type().IsRegular() || t < 0 || t >= rank ||
-					strings.ToLower(strings.TrimSuffix(e.Name(), path.Ext(e.Name()))) != base {
-					continue
-				}
-				info, err := e.Info()
-				if err != nil {
-					continue
-				}
-				best, rank = Cover{Name: e.Name(), ModTime: info.ModTime()}, t
-			}
-			if best.Name != "" {
-				found[href] = best
-			}
-		}
-	}
-	return found
-}
-
 // Listing identifies the covers, so that a repository rebuilds its library
 // when one is added, replaced or removed.
 func Listing(covers map[string]Cover) string {
@@ -152,12 +112,8 @@ func (l *Library) findCover(a *Album) {
 // CoverOf is where the image of an item is: an image file on disk, or the
 // track whose picture it is. An artist's, a library's and a genre's is the
 // cover of the first of its albums that has one, and a track's the cover of
-// its album, or a station's its logo. ok is false for an item without an
-// image.
+// its album. ok is false for an item without an image.
 func CoverOf(item Item) (file string, track *Track, ok bool) {
-	if t, station := item.(*Track); station && t.logo != "" {
-		return t.logo, nil, true
-	}
 	a := albumOf(item)
 	if a == nil {
 		return "", nil, false
@@ -241,10 +197,6 @@ func coverHash(a *Album) string {
 // blurHashOf is the blurhash of the image of an item, "" for an item without
 // one or whose image cannot be decoded.
 func blurHashOf(item Item) string {
-	if t, ok := item.(*Track); ok && t.logoTag != "" {
-		// a logo is not decoded: the station is shown without one
-		return ""
-	}
 	if a := albumOf(item); a != nil {
 		return a.blurHash
 	}
@@ -254,9 +206,6 @@ func blurHashOf(item Item) string {
 // imageTag is what identifies the image of an item, which clients cache it
 // by; "" for an item without one.
 func imageTag(item Item) string {
-	if t, ok := item.(*Track); ok && t.logoTag != "" {
-		return t.logoTag
-	}
 	if a := albumOf(item); a != nil {
 		return a.coverTag
 	}

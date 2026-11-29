@@ -1009,6 +1009,9 @@ type HTTP struct {
 	// Resolved hands the server: only an account reads them, and
 	// OpenSubsonic clients are answered while there is one.
 	SubsonicFolders []string `toml:"-"`
+	// MediaSources are the radio, jellyfin and subsonic repositories, which
+	// Resolved hands the server for the Radio page and Home Assistant.
+	MediaSources []MediaSource `toml:"-"`
 	// YtDlp and FFmpeg are the programs of general.tools that were found,
 	// with the version they report, or nothing for one that was not; Resolved
 	// hands them to the server. Fetch offers video and audio while YtDlp is.
@@ -1723,6 +1726,7 @@ func (c Config) Resolved() Config {
 	c.HTTP.JellyfinFolders = c.JellyfinFolders()
 	c.HTTP.JellyfinName, c.HTTP.JellyfinURL = c.JellyfinServer()
 	c.HTTP.SubsonicFolders = c.SubsonicFolders()
+	c.HTTP.MediaSources = c.MediaSources()
 	c.HTTP.YtDlp = FindTool(ToolYtDlp, c.General.Tools.YtDlp)
 	c.HTTP.FFmpeg = FindTool(ToolFFmpeg, c.General.Tools.FFmpeg)
 	return c

@@ -445,7 +445,7 @@ isAdmin = true
 # signature), removes the oldest versions of it beyond keep, and writes the
 # metadata clients read the repository by anew, signed too. A jellyfin or a
 # subsonic repository is a music library instead, which removes and signs
-# nothing.
+# nothing, and a radio repository keeps internet radio stations.
 # They are added and edited in the admin interface, on the REPOSITORY
 # tab, which also generates the key.
 # [[repositories]]
@@ -456,11 +456,15 @@ isAdmin = true
 # fdroid, an F-Droid repository of APKs for the F-Droid app on Android,
 # jellyfin, a music library that Jellyfin clients browse, play and download
 # from, or subsonic, one that OpenSubsonic clients such as Symfonium, Feishin
-# and DSub do. An fdroid repository leaves the APKs as their developer signed
-# them, and signs its index. A jellyfin or a subsonic repository is answered
-# at the root of the http server, with the accounts that set http, and its
-# folder can only be read with an account. A jellyfin and a subsonic
-# repository may share their folder.
+# and DSub do, or radio, the internet radio stations of the Radio page. An
+# fdroid repository leaves the APKs as their developer signed them, and signs
+# its index. A jellyfin or a subsonic repository is answered at the root of
+# the http server, with the accounts that set http, and its folder can only
+# be read with an account. A radio repository's stations are the .m3u,
+# .m3u8, .pls and .strm files directly in its folder, each with an image of
+# the same name beside it as its logo, which the Radio page adds, edits and
+# removes. A jellyfin, a subsonic and a radio repository may share their
+# folder.
 # type = "rpm"
 # The folder of the repository in general.baseFolderFiles, as the file listing
 # shows it. It has to exist.
@@ -470,13 +474,13 @@ isAdmin = true
 # metadata are signed with, armored. For fdroid a certificate and its private
 # key, PEM, one after the other; the F-Droid app adds the repository by the
 # fingerprint of the certificate, so keep the key once clients use it. It is
-# kept as it is, so keep this file private. A jellyfin or a subsonic
-# repository has none.
+# kept as it is, so keep this file private. A jellyfin, a subsonic or a
+# radio repository has none.
 # signingKey = "…"
 # How many versions of each package, by name and architecture, stay in the
 # folder; older ones are removed. 0 keeps every version. An APK is a version
-# of its package name, by its versionCode. 0 for a jellyfin or a subsonic
-# repository.
+# of its package name, by its versionCode. 0 for a jellyfin, a subsonic or a
+# radio repository.
 # keep = 5
 # How often the folder is looked at, in seconds. 60 when not set.
 # pollInterval = 60
@@ -486,20 +490,20 @@ isAdmin = true
 # when it is given any other address. For jellyfin and subsonic it is the
 # address of the server, which the admin interface tells clients to add.
 # url = "https://files.example.com/rpm/go-fs"
-# The name the F-Droid app shows of an fdroid repository, or music clients of
-# the library of a jellyfin or a subsonic one, at most 50 characters; the name
-# when not set.
+# The name the F-Droid app shows of an fdroid repository, music clients of
+# the library of a jellyfin or a subsonic one, or the Radio page and Home
+# Assistant of a radio one, at most 50 characters; the name when not set.
 # title = "Example apps"
 # The text the F-Droid app shows of an fdroid repository.
 # description = "The apps of example.com."
 # The image the F-Droid app shows of an fdroid repository, a .png, .jpg or
 # .webp in its folder, by its path in it.
 # icon = "/icon.png"
-# For a jellyfin or a subsonic repository: list the .m3u, .m3u8, .pls and
-# .strm files in its folder that name the stream of an internet radio station
-# as a library of their own, Radio, with an image of the same name as the
-# station's logo. Clients are sent to the stream itself. False when not set.
-# radio = true
+# For a jellyfin, a subsonic or a radio repository: let Home Assistant
+# browse it, and play its tracks or stations on Sonos speakers, through the
+# go-fs card, with a bearer token that sets allowHomeAssistant. False when not
+# set.
+# homeAssistant = true
 
 # Syncs keep a folder the servers serve and a folder of a stored server
 # alike, on a schedule, one table per sync. They are added and edited in the

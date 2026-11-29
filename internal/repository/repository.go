@@ -188,8 +188,7 @@ type Status struct {
 	Packages int `json:"packages"`
 	// Albums is how many albums the library of a jellyfin repository has.
 	Albums int `json:"albums,omitempty"`
-	// Stations is how many of the packages of a music repository that sets
-	// radio are station files, which its radio library lists.
+	// Stations is how many stations a radio repository has.
 	Stations int `json:"stations,omitempty"`
 	// Built is when the metadata was last written, zero when it never was.
 	Built time.Time `json:"built,omitzero"`

@@ -25,7 +25,6 @@ import (
 	"unicode"
 
 	"github.com/mailsvb/go-fs/internal/audio"
-	"github.com/mailsvb/go-fs/internal/radio"
 )
 
 // Source is an audio file of a repository's folder, as the repository read
@@ -36,8 +35,6 @@ type Source struct {
 	Size    int64
 	ModTime time.Time
 	audio.Track
-	// Station is the station a station file names, nil for an audio file.
-	Station *radio.Station `json:"station,omitempty"`
 }
 
 // Library is the index of one repository's folder. It is built once and not
@@ -52,11 +49,6 @@ type Library struct {
 	Path   string
 	ID     string
 	Built  time.Time
-	// Radio says the library is the stations of the repository rather than
-	// its audio files: its tracks are streams, in folders as albums, and it
-	// has no artists or genres to browse.
-	Radio bool
-
 	Tracks  []*Track
 	Albums  []*Album
 	Artists []*Artist
@@ -64,10 +56,7 @@ type Library struct {
 
 	sources []Source
 	covers  map[string]Cover
-	// logos are the images beside the station files, by the station file's
-	// href; see Logos.
-	logos map[string]Cover
-	byID  map[string]Item
+	byID    map[string]Item
 
 	// views are the parts of the library accounts that may not read all of
 	// it see, by the key the server gives the account; see For.
@@ -111,12 +100,6 @@ type Track struct {
 	Gain      *float64
 	AlbumGain *float64
 	audio.Format
-	// Station is the station of a track of a radio library, which is its
-	// stream rather than a file of its own; nil for any other track.
-	Station *radio.Station
-	// logo is the image beside a station file, "" for none, and logoTag
-	// what identifies it.
-	logo, logoTag string
 
 	lib *Library
 }
@@ -208,19 +191,6 @@ func Build(name, title, folder, onDisk string, sources []Source, covers map[stri
 		sources: sources, covers: covers})
 }
 
-// radioArtist is the artist of every station, which clients that show one
-// for each track show.
-const radioArtist = "Radio"
-
-// BuildRadio indexes the station files of a repository, sources whose
-// Station is set, as a library of their own. covers are the images beside
-// them, by folder, and logos those beside each station file, by its href, as
-// Logos finds them.
-func BuildRadio(name, title, folder, onDisk string, sources []Source, covers, logos map[string]Cover, built time.Time) *Library {
-	return build(&Library{Name: name, Title: title, Folder: folder, Path: onDisk, Built: built, Radio: true,
-		sources: sources, covers: covers, logos: logos})
-}
-
 // build indexes the sources of l, which has nothing else yet.
 func build(l *Library) *Library {
 	if l.Title == "" {
@@ -258,15 +228,6 @@ func build(l *Library) *Library {
 		folders := strings.Split(dir, "/")
 		artistNames := splitNames(cmp.Or(s.Artist, s.AlbumArtist))
 		albumName := s.Album
-		if l.Radio {
-			t.Station, t.Name, t.Number = s.Station, s.Station.Name, 0
-			if logo, ok := l.logos[s.Href]; ok {
-				t.logo = joinDisk(l.Path, path.Join(dir, logo.Name))
-				t.logoTag = tagOf(t.logo, logo.ModTime)
-			}
-			// a folder of stations is an album of the folder's name
-			artistNames, albumName = []string{radioArtist}, ""
-		}
 		if dir != "." {
 			albumName = cmp.Or(albumName, folders[len(folders)-1])
 			if len(folders) > 1 && len(artistNames) == 0 {
@@ -280,9 +241,6 @@ func build(l *Library) *Library {
 			t.Artists = append(t.Artists, artist(name))
 		}
 		t.Artist = t.Artists[0]
-		if l.Radio {
-			albumName = cmp.Or(albumName, radioArtist)
-		}
 		albumName = cmp.Or(albumName, unknownAlbum)
 
 		var key string
@@ -355,12 +313,6 @@ func build(l *Library) *Library {
 	for _, a := range artists {
 		slices.SortFunc(a.Albums, byName)
 		slices.SortStableFunc(a.Tracks, byAlbum)
-		if l.Radio {
-			// a client finds the albums of a library that has no artists
-			// in the library itself, one step sooner
-			l.byID[a.ID] = a
-			continue
-		}
 		l.Artists = append(l.Artists, a)
 	}
 	for _, g := range genres {
@@ -407,7 +359,7 @@ func (l *Library) For(key string, allowed func(virtual string) bool) *Library {
 	view := l
 	if len(visible) != len(l.sources) {
 		view = build(&Library{Name: l.Name, Title: l.Title, Folder: l.Folder, Path: l.Path, Built: l.Built,
-			Radio: l.Radio, sources: visible, covers: l.covers, logos: l.logos})
+			sources: visible, covers: l.covers})
 	}
 	if l.views == nil {
 		l.views = map[string]*Library{}

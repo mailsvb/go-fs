@@ -140,7 +140,7 @@ func TestFDroidRepositories(t *testing.T) {
 		{"an icon out of the folder", func(r *Repository) { r.Icon = "/../icon.png" }, "leaves the served folder"},
 		{"an icon that is no image", func(r *Repository) { r.Icon = "/icon.svg" }, ".png, .jpg or .webp"},
 		{"title on rpm", func(r *Repository) { r.Type = RepositoryTypeRPM; r.SigningKey = testSigningKey(t) },
-			"for an fdroid, a jellyfin or a subsonic repository only"},
+			"for an fdroid, a jellyfin, a subsonic or a radio repository only"},
 		{"description on rpm", func(r *Repository) {
 			r.Type = RepositoryTypeRPM
 			r.SigningKey = testSigningKey(t)
@@ -148,7 +148,8 @@ func TestFDroidRepositories(t *testing.T) {
 			r.Icon = ""
 			r.Description = "x"
 		}, "description is for an fdroid repository only"},
-		{"radio on fdroid", func(r *Repository) { r.Radio = true }, "radio is for a jellyfin or a subsonic repository only"},
+		{"homeAssistant on fdroid", func(r *Repository) { r.HomeAssistant = true },
+			"homeAssistant is for a jellyfin, a subsonic or a radio repository only"},
 	}
 	for _, c := range cases {
 		cfg := servingConfig(folder)
@@ -234,11 +235,11 @@ func TestSubsonicRepositories(t *testing.T) {
 	if err := valid.Validate(); err != nil {
 		t.Fatalf("a valid subsonic repository is refused: %v", err)
 	}
-	withRadio := good
-	withRadio.Radio = true
-	valid.Repositories = []Repository{withRadio}
+	withHA := good
+	withHA.HomeAssistant = true
+	valid.Repositories = []Repository{withHA}
 	if err := valid.Validate(); err != nil {
-		t.Errorf("a subsonic repository with radio is refused: %v", err)
+		t.Errorf("a subsonic repository Home Assistant browses is refused: %v", err)
 	}
 	valid.Repositories = []Repository{good}
 	if got := valid.Resolved().HTTP.SubsonicFolders; len(got) != 1 || got[0] != "/music" {
@@ -349,5 +350,54 @@ func TestReservesFolderOfTheServedTree(t *testing.T) {
 	}
 	if c.reservesFolder(filepath.Join(base, "other")) || c.reservesFolder(t.TempDir()) {
 		t.Error("an ordinary folder is reserved")
+	}
+}
+
+// TestRadioRepositories checks a radio repository signs and keeps nothing,
+// may share its folder with a music library but not with another radio
+// repository, and that a file that still sets radio on a music library is
+// read, the key left aside.
+func TestRadioRepositories(t *testing.T) {
+	folder := t.TempDir()
+	mkdir(t, folder, "music")
+	mkdir(t, folder, "music/Radio")
+	good := Repository{Name: "radio", Type: RepositoryTypeRadio, Folder: "/music/Radio", Title: "Sender",
+		HomeAssistant: true}
+	music := Repository{Name: "music", Type: RepositoryTypeJellyfin, Folder: "/music"}
+	valid := servingConfig(folder)
+	valid.Repositories = []Repository{music, good}
+	if err := valid.Validate(); err != nil {
+		t.Fatalf("a radio repository in a music folder is refused: %v", err)
+	}
+	if NeedsSigningKey(RepositoryTypeRadio) || SigningKeyKind(RepositoryTypeRadio) != "" || !IsMediaType(RepositoryTypeRadio) {
+		t.Error("a radio repository asks for a signing key")
+	}
+	sources := valid.Resolved().HTTP.MediaSources
+	if len(sources) != 2 || sources[1].Name != "radio" || sources[1].Title != "Sender" || !sources[1].HomeAssistant ||
+		sources[0].HomeAssistant {
+		t.Errorf("the media sources %+v", sources)
+	}
+
+	for name, change := range map[string]func(r *Repository){
+		"keep":       func(r *Repository) { r.Keep = 3 },
+		"signingKey": func(r *Repository) { r.SigningKey = testSigningKey(t) },
+		"a twin":     func(r *Repository) {},
+	} {
+		repo := good
+		change(&repo)
+		repo.Name = "twin"
+		cfg := servingConfig(folder)
+		cfg.Repositories = []Repository{good, repo}
+		if name != "a twin" {
+			cfg.Repositories = []Repository{repo}
+		}
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("%s: a radio repository with it is accepted", name)
+		}
+	}
+
+	old, err := Parse([]byte("[[repositories]]\nname = \"music\"\ntype = \"jellyfin\"\nfolder = \"/music\"\nradio = true\n"))
+	if err != nil || len(old.Repositories) != 1 {
+		t.Fatalf("a file that sets radio on a music library: %+v, %v", old.Repositories, err)
 	}
 }
