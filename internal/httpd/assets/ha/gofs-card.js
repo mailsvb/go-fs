@@ -7,20 +7,27 @@
 //   url: https://files.example.com     # where go-fs is, as the browser reaches it
 //   token: gofs_...                    # a token that sets allowHomeAssistant
 //   title: Music                       # optional
-//   view: speakers                     # optional, speakers or browse
+//   view: speakers                     # optional, speakers or the name of a repository
+//   search: false                      # optional, a search box on the tab of a repository
+//   default_speaker: Küche             # optional, the rooms to play on while nothing plays
+//   ignore_speakers: [Bad, "Sub*"]     # optional, rooms the card leaves out
+//
+// default_speaker and ignore_speakers name rooms, a list or one name, and
+// take * for any characters and ? for one, whatever their case.
 //
 // Speakers shows every group of Sonos speakers go-fs found, with what it
 // plays, and controls it: play and pause, the previous and the next file of
 // a queue go-fs plays, stop, the volume and the mute of the group and of
-// each room, and grouping the rooms. Browse shows the radio, jellyfin and
-// subsonic repositories that set homeAssistant: a station, a track, an album
-// or an artist chosen plays on the group chosen at the top.
+// each room, and grouping the rooms. Each radio, jellyfin and subsonic
+// repository that sets homeAssistant has a tab of its own: a station, a
+// track, an album or an artist chosen plays on the rooms chosen at the top,
+// grouped for it.
 //
 // The token is part of the configuration of the dashboard, so whoever may
 // edit the dashboard sees it. Give the card a token of its own that sets
 // allowHomeAssistant and nothing else.
 
-const CARD_VERSION = "1";
+const CARD_VERSION = "2";
 
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -31,6 +38,28 @@ const clock = (seconds) => {
   const m = Math.floor(seconds / 60) % 60;
   const s = String(seconds % 60).padStart(2, "0");
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+};
+
+// names is a list of names of the configuration, given as a list or as one
+// string of names apart by commas.
+const names = (value) =>
+  (Array.isArray(value) ? value : String(value ?? "").split(","))
+    .map((name) => String(name ?? "").trim())
+    .filter(Boolean);
+
+// matcher tells whether a room is one the names mean: a whole name, whatever
+// its case, where * stands for any characters and ? for one.
+const matcher = (value) => {
+  const patterns = names(value).map((name) => new RegExp("^" + name
+    .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+    .replace(/\*/g, ".*")
+    .replace(/\?/g, ".") + "$", "i"));
+  return (room) => patterns.some((pattern) => pattern.test(room));
+};
+
+const playing = (g) => {
+  const transport = g.state && g.state.transport;
+  return transport === "PLAYING" || transport === "TRANSITIONING";
 };
 
 const ICONS = {
@@ -59,8 +88,8 @@ const STYLE = `
 ha-card { overflow: hidden; }
 .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; }
 .head h1 { flex: 1; margin: 0; font-size: 1.2em; font-weight: 500; color: var(--primary-text-color); }
-.tabs { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid var(--divider-color); }
-.tabs button { background: none; border: none; border-bottom: 2px solid transparent; padding: 8px 12px; cursor: pointer;
+.tabs { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid var(--divider-color); overflow-x: auto; scrollbar-width: thin; }
+.tabs button { flex: none; white-space: nowrap; background: none; border: none; border-bottom: 2px solid transparent; padding: 8px 12px; cursor: pointer;
   color: var(--secondary-text-color); font: inherit; font-weight: 500; }
 .tabs button.on { color: var(--primary-color); border-bottom-color: var(--primary-color); }
 .body { padding: 12px 16px 16px; }
@@ -77,6 +106,8 @@ button.icon.big svg { width: 30px; height: 30px; }
 button.text { border: 1px solid var(--divider-color); border-radius: 16px; padding: 4px 12px; background: none; cursor: pointer;
   color: var(--primary-text-color); font: inherit; font-size: 0.9em; }
 button.text:hover { border-color: var(--primary-color); }
+button.text.on { border-color: var(--primary-color); color: var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
 .group { border: 1px solid var(--divider-color); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
 .group .top { display: flex; align-items: center; gap: 12px; }
 .art { flex: none; width: 56px; height: 56px; border-radius: 8px; object-fit: cover; display: flex; align-items: center;
@@ -101,9 +132,9 @@ details.rooms summary { cursor: pointer; color: var(--secondary-text-color); fon
 select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--divider-color);
   background: var(--card-background-color); color: var(--primary-text-color); }
 .target { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--secondary-text-color); }
-.target select { flex: 1; }
-.sources { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.sources button.on { border-color: var(--primary-color); color: var(--primary-color); }
+.target > span { flex: none; }
+.picks { flex: 1; min-width: 0; display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; padding: 2px 0; scrollbar-width: thin; }
+.picks button { flex: none; white-space: nowrap; }
 .searchbar { display: flex; align-items: center; gap: 4px; margin-bottom: 12px; }
 .searchbar input { flex: 1; font: inherit; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--divider-color);
   background: var(--card-background-color); color: var(--primary-text-color); }
@@ -111,12 +142,14 @@ select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid 
 .crumbs .here { color: var(--primary-text-color); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
 .tile { display: flex; flex-direction: column; gap: 4px; border: none; background: none; padding: 0; cursor: pointer; text-align: left;
-  color: var(--primary-text-color); font: inherit; }
-.tile .art { width: 100%; height: auto; aspect-ratio: 1; }
+  color: var(--primary-text-color); font: inherit; min-width: 0; }
+.tile .art { width: 100%; height: auto; aspect-ratio: 1; box-sizing: border-box; padding: 4px; object-fit: contain;
+  border: 1px solid var(--divider-color); }
 .tile .art svg { width: 40%; height: 40%; }
 .tile .label { font-size: 0.85em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile .sub { font-size: 0.75em; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tile:hover .art { outline: 2px solid var(--primary-color); }
+.tile:hover .art, .tile:focus-visible .art { border-color: var(--primary-color); }
+.tile:focus-visible { outline: none; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
 .list li:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
@@ -140,7 +173,8 @@ class GofsCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._view = "speakers";
+    this._view = "speakers"; // speakers, or the id of a repository
+    this._viewChosen = false; // the view of the configuration has been taken
     this._groups = [];
     this._sources = [];
     this._problem = "";
@@ -150,7 +184,8 @@ class GofsCard extends HTMLElement {
     this._items = null;
     this._query = "";
     this._busy = false; // a slider is held
-    this._target = "";
+    this._selected = new Set(); // the rooms to play on
+    this._preselect = false; // the rooms are to be chosen for a repository opened
   }
 
   setConfig(config) {
@@ -161,23 +196,29 @@ class GofsCard extends HTMLElement {
       throw new Error("Set token: a bearer token of go-fs that sets allowHomeAssistant");
     }
     const changed = !this._config || this._config.url !== config.url || this._config.token !== config.token;
+    const viewChanged = !this._config || this._config.view !== config.view;
     this._config = config;
     this._base = String(config.url).replace(/\/+$/, "");
-    this._view = config.view === "browse" ? "browse" : this._view;
-    try {
-      this._target = window.localStorage.getItem(this._key("target")) || "";
-    } catch (e) {
-      this._target = "";
-    }
+    this._ignored = matcher(config.ignore_speakers);
+    this._default = matcher(config.default_speaker);
     if (changed) {
       this._images.forEach((url) => URL.revokeObjectURL(url));
       this._images.clear();
       this._sources = [];
-      this._browse = null;
-      this._items = null;
+      this._groups = [];
+      this._polled = false;
+      this._viewChosen = false;
+      this._openTab("speakers", true);
       if (this.isConnected) {
         this._start();
       }
+    } else if (viewChanged) {
+      this._viewChosen = false;
+      this._chooseView();
+    }
+    if (!this._config.search && this._query) {
+      this._query = "";
+      this._results = null;
     }
     this._render();
   }
@@ -204,10 +245,6 @@ class GofsCard extends HTMLElement {
     window.clearTimeout(this._timer);
     this._timer = null;
     document.removeEventListener("visibilitychange", this._visible);
-  }
-
-  _key(name) {
-    return "gofs-card:" + (this._base || "") + ":" + name;
   }
 
   // --- talking to go-fs --------------------------------------------------
@@ -268,8 +305,15 @@ class GofsCard extends HTMLElement {
       this._timer = window.setTimeout(() => this._start(), 15000);
       return;
     }
-    if (!this._browse && this._sources.length > 0) {
-      this._browse = { source: this._sources[0], path: [] };
+    if (this._source()) {
+      // the repository may have changed since
+      const source = this._sources.find((s) => s.id === this._view);
+      this._browse.source = source || this._browse.source;
+    }
+    if (!this._viewChosen) {
+      this._chooseView();
+    } else if (this._view !== "speakers" && !this._source()) {
+      this._openTab("speakers", true);
     }
     this._render();
     this._poll();
@@ -285,13 +329,14 @@ class GofsCard extends HTMLElement {
     try {
       const view = await this._call("speakers");
       this._groups = view.groups || [];
+      this._polled = true;
       if (this._problem.startsWith("go-fs")) {
         this._problem = "";
       }
     } catch (e) {
       this._problem = e.message;
     }
-    // Browse shows the groups only in its list of where to play, so it is
+    // a repository shows the rooms only in its row of where to play, so it is
     // drawn again only when they changed, which keeps the search typed and
     // the place scrolled to
     const changed = this._view === "speakers" || this._signature() !== before || this._problem !== problem;
@@ -303,9 +348,11 @@ class GofsCard extends HTMLElement {
     }
   }
 
-  // signature is what Browse shows of the groups.
+  // signature is what a repository shows of the groups: their rooms, and
+  // whether they play, which the rooms chosen may follow.
   _signature() {
-    return this._groups.map((g) => g.id + "\u0000" + g.name).join("\u0001");
+    return this._groups.map((g) => g.id + "\u0000" + (playing(g) ? "1" : "0") + "\u0000" +
+      this._rooms(g).map((m) => m.room).join("\u0000")).join("\u0001");
   }
 
   async _act(op, body, done) {
@@ -322,28 +369,112 @@ class GofsCard extends HTMLElement {
     this._poll();
   }
 
+  // --- the rooms ---------------------------------------------------------
+
+  // rooms are the rooms of a group the card shows, without those ignored.
+  _rooms(g) {
+    return (g.members || []).filter((m) => !this._ignored(m.room));
+  }
+
+  // groups are the groups with a room the card shows.
+  _shownGroups() {
+    return this._groups.filter((g) => this._rooms(g).length > 0);
+  }
+
+  // groupName is the name of a group by the rooms the card shows of it.
+  _groupName(g) {
+    const rooms = this._rooms(g);
+    if (rooms.length === (g.members || []).length) {
+      return g.name;
+    }
+    const lead = rooms.find((m) => m.uuid === g.coordinator) || rooms[0];
+    return lead.room + (rooms.length > 1 ? ` + ${rooms.length - 1}` : "");
+  }
+
+  // allRooms is every room the card shows, with its group.
+  _allRooms() {
+    return this._groups.flatMap((g) => this._rooms(g).map((m) => ({ room: m.room, uuid: m.uuid, group: g })));
+  }
+
+  // choose picks the rooms to play on as a repository is opened: those of
+  // the group that plays, or else those of default_speaker.
+  _choose() {
+    if (!this._preselect || !this._polled || this._groups.length === 0) {
+      return;
+    }
+    this._preselect = false;
+    const busy = this._shownGroups().find(playing);
+    const rooms = busy ? this._rooms(busy) : this._allRooms().filter((r) => this._default(r.room));
+    this._selected = new Set(rooms.map((r) => r.room));
+  }
+
+  // --- views -------------------------------------------------------------
+
+  // source is the repository whose tab is open, null on Speakers.
+  _source() {
+    return this._browse ? this._browse.source : null;
+  }
+
+  // chooseView opens the view of the configuration once the repositories are
+  // known: speakers, the id or the title of a repository, or browse for the
+  // first one.
+  _chooseView() {
+    if (this._sources.length === 0 && !this._polled && this._sonos === undefined) {
+      return;
+    }
+    this._viewChosen = true;
+    const want = String(this._config.view || "speakers");
+    let source = this._sources.find((s) => s.id === want) ||
+      this._sources.find((s) => String(s.title).toLowerCase() === want.toLowerCase());
+    if (!source && want === "browse") {
+      source = this._sources[0];
+    }
+    this._openTab(source ? source.id : "speakers", true);
+  }
+
+  _openTab(view, quiet) {
+    const source = this._sources.find((s) => s.id === view);
+    this._view = source ? source.id : "speakers";
+    this._browse = source ? { source, path: [] } : null;
+    this._items = null;
+    this._query = "";
+    this._results = null;
+    this._preselect = !!source;
+    if (!quiet) {
+      this._toast = "";
+      this._render();
+    }
+  }
+
   // --- what is drawn -----------------------------------------------------
 
   _render() {
     if (!this._config) {
       return;
     }
+    const picks = this.shadowRoot.querySelector(".picks");
+    const scrolled = picks ? picks.scrollLeft : 0;
     const title = this._config.title || "go-fs";
+    const tabs = [{ id: "speakers", title: "Speakers" }, ...this._sources];
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <ha-card>
         <div class="head"><h1>${esc(title)}</h1>
           <button class="icon" data-do="refresh" title="Search for speakers again">${icon("refresh")}</button></div>
-        <div class="tabs">
-          <button data-tab="speakers" class="${this._view === "speakers" ? "on" : ""}">Speakers</button>
-          <button data-tab="browse" class="${this._view === "browse" ? "on" : ""}">Browse</button>
+        <div class="tabs" role="tablist">
+          ${tabs.map((t) => `<button role="tab" data-tab="${esc(t.id)}" class="${this._view === t.id ? "on" : ""}"
+            aria-selected="${this._view === t.id}">${esc(t.title)}</button>`).join("")}
         </div>
         <div class="body">
           ${this._problem ? `<p class="problem">${esc(this._problem)}</p>` : ""}
-          ${this._view === "speakers" ? this._speakersHTML() : this._browseHTML()}
+          ${this._source() ? this._browseHTML() : this._speakersHTML()}
           <div class="toast">${esc(this._toast)}</div>
         </div>
       </ha-card>`;
+    const again = this.shadowRoot.querySelector(".picks");
+    if (again && scrolled) {
+      again.scrollLeft = scrolled;
+    }
     this._wire();
   }
 
@@ -351,26 +482,29 @@ class GofsCard extends HTMLElement {
     if (!this._sonos) {
       return "";
     }
-    if (this._groups.length === 0) {
+    const groups = this._shownGroups();
+    if (groups.length === 0) {
       return `<p class="empty">go-fs has found no Sonos speaker yet.</p>`;
     }
-    return this._groups.map((g) => this._groupHTML(g)).join("");
+    return groups.map((g) => this._groupHTML(g)).join("");
   }
 
   _groupHTML(g) {
     const st = g.state || {};
     const session = g.session && (g.session.state === "playing" || g.session.state === "paused") ? g.session : null;
-    const playing = st.transport === "PLAYING" || st.transport === "TRANSITIONING";
+    const plays = playing(g);
     const title = st.title || (session ? session.title || session.name : "");
     const sub = g.station ? (st.stream || "Radio") : session ? `${session.index + 1} of ${session.files}` : "";
     const progress = st.duration > 0 ? Math.min(100, (100 * st.position) / st.duration) : 0;
-    const others = this._groups.filter((o) => o.id !== g.id).flatMap((o) => o.members);
+    const rooms = this._rooms(g);
+    const name = this._groupName(g);
+    const others = this._groups.filter((o) => o.id !== g.id).flatMap((o) => this._rooms(o));
     return `
       <div class="group" data-group="${esc(g.id)}">
         <div class="top">
           <div class="art">${icon(g.station ? "radio" : "speaker")}</div>
           <div class="what">
-            <div class="name">${esc(g.name)}</div>
+            <div class="name">${esc(name)}</div>
             <div class="title">${esc(title || (st.transport === "STOPPED" ? "Stopped" : ""))}</div>
             ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
           </div>
@@ -380,18 +514,18 @@ class GofsCard extends HTMLElement {
           <div class="times"><span>${clock(st.position)}</span><span>${clock(st.duration)}</span></div>` : ""}
         <div class="controls">
           <button class="icon" data-do="previous" title="Previous" ${session && session.index > 0 ? "" : "disabled"}>${icon("previous")}</button>
-          <button class="icon big" data-do="${playing ? "pause" : "resume"}" title="${playing ? "Pause" : "Play"}">${icon(playing ? "pause" : "play")}</button>
+          <button class="icon big" data-do="${plays ? "pause" : "resume"}" title="${plays ? "Pause" : "Play"}">${icon(plays ? "pause" : "play")}</button>
           <button class="icon" data-do="next" title="Next" ${session && session.index < session.files - 1 ? "" : "disabled"}>${icon("next")}</button>
           <button class="icon" data-do="stop" title="Stop">${icon("stop")}</button>
         </div>
         <div class="volume">
           <button class="icon" data-do="mute" data-muted="${st.muted ? "0" : "1"}" title="${st.muted ? "Unmute" : "Mute"}">${icon(st.muted ? "mute" : "volume")}</button>
-          <input type="range" min="0" max="100" value="${st.volume || 0}" data-do="volume" aria-label="Volume of ${esc(g.name)}">
+          <input type="range" min="0" max="100" value="${st.volume || 0}" data-do="volume" aria-label="Volume of ${esc(name)}">
           <span class="n">${st.volume || 0}</span>
         </div>
         <details class="rooms" ${this._open && this._open.has(g.id) ? "open" : ""}>
-          <summary>${g.members.length > 1 ? `${g.members.length} rooms` : "Room"}</summary>
-          ${g.members.map((m) => `
+          <summary>${rooms.length > 1 ? `${rooms.length} rooms` : "Room"}</summary>
+          ${rooms.map((m) => `
             <div class="room" data-speaker="${esc(m.uuid)}">
               <span class="label" title="${esc(m.model || "")}">${esc(m.room)}</span>
               <div class="volume">
@@ -402,7 +536,7 @@ class GofsCard extends HTMLElement {
               ${g.members.length > 1 ? `<button class="icon" data-do="leave" title="Let ${esc(m.room)} play on its own">${icon("leave")}</button>` : ""}
             </div>`).join("")}
           <div class="grouping">
-            ${others.length > 0 ? `<select data-do="join" aria-label="Add a room to ${esc(g.name)}">
+            ${others.length > 0 ? `<select data-do="join" aria-label="Add a room to ${esc(name)}">
               <option value="">Add a room…</option>
               ${others.map((m) => `<option value="${esc(m.uuid)}">${esc(m.room)}</option>`).join("")}
             </select>` : ""}
@@ -416,24 +550,24 @@ class GofsCard extends HTMLElement {
     if (!this._sonos) {
       return "";
     }
-    if (!this._groups.some((g) => g.id === this._target) && this._groups.length > 0) {
-      this._target = this._groups[0].id;
+    this._choose();
+    const rooms = this._allRooms();
+    if (rooms.length === 0) {
+      return this._polled ? `<p class="empty">go-fs has found no Sonos speaker yet.</p>` : "";
     }
-    return `<div class="target">Play on
-      <select data-do="target" aria-label="Play on">
-        ${this._groups.map((g) => `<option value="${esc(g.id)}" ${g.id === this._target ? "selected" : ""}>${esc(g.name)}</option>`).join("")}
-      </select></div>`;
+    return `<div class="target"><span>Play on</span>
+      <div class="picks" role="group" aria-label="Play on">
+        ${rooms.map((r) => {
+          const on = this._selected.has(r.room);
+          return `<button class="text ${on ? "on" : ""}" data-room="${esc(r.room)}" aria-pressed="${on}">${esc(r.room)}</button>`;
+        }).join("")}
+      </div></div>`;
   }
 
   _browseHTML() {
-    if (this._sources.length === 0) {
-      return `<p class="empty">No repository of go-fs sets homeAssistant.</p>`;
-    }
     const b = this._browse;
-    const sources = `<div class="sources">${this._sources.map((s) =>
-      `<button class="text ${b && b.source.id === s.id && !this._query ? "on" : ""}" data-source="${esc(s.id)}">${esc(s.title)}</button>`).join("")}</div>`;
-    const search = `<div class="searchbar"><input type="search" placeholder="Search" value="${esc(this._query)}" data-do="search" aria-label="Search">
-      </div>`;
+    const search = this._config.search ? `<div class="searchbar"><input type="search" placeholder="Search ${esc(b.source.title)}"
+      value="${esc(this._query)}" data-do="search" aria-label="Search ${esc(b.source.title)}"></div>` : "";
     let content;
     if (this._query) {
       content = this._searchHTML();
@@ -445,7 +579,7 @@ class GofsCard extends HTMLElement {
     } else {
       content = b.source.type === "radio" ? this._stationsHTML(b.source, this._items.stations) : this._libraryHTML();
     }
-    return this._targetHTML() + sources + search + content;
+    return this._targetHTML() + search + content;
   }
 
   _stationsHTML(source, stations) {
@@ -578,7 +712,7 @@ class GofsCard extends HTMLElement {
     }
   }
 
-  // place names where Browse is, which an answer is kept for.
+  // place names where the card browses, which an answer is kept for.
   _place() {
     const b = this._browse;
     return b ? b.source.id + "/" + b.path.map((p) => p.id).join("/") : "";
@@ -590,21 +724,25 @@ class GofsCard extends HTMLElement {
     this._render();
   }
 
+  // search searches the repository whose tab is open.
   async _search(query) {
     this._query = query;
     this._results = null;
     window.clearTimeout(this._searchTimer);
-    if (!query) {
+    if (!query || !this._source()) {
       this._render();
       return;
     }
+    const source = this._source().id;
     this._searchTimer = window.setTimeout(async () => {
+      let results;
       try {
-        this._results = await this._call("search?q=" + encodeURIComponent(query));
+        results = await this._call("search?q=" + encodeURIComponent(query) + "&source=" + encodeURIComponent(source));
       } catch (e) {
-        this._results = { error: e.message };
+        results = { error: e.message };
       }
-      if (this._query === query) {
+      if (this._query === query && this._source() && this._source().id === source) {
+        this._results = results;
         const input = this.shadowRoot.querySelector("input[data-do='search']");
         const at = input ? input.selectionStart : null;
         this._render();
@@ -617,16 +755,22 @@ class GofsCard extends HTMLElement {
     }, 300);
   }
 
+  // play plays on the rooms chosen, which go-fs groups for it. The room that
+  // already leads others of them leads them, so a group chosen as it is
+  // stays as it is.
   _play(kind, source, id) {
-    if (!this._target) {
-      this._toast = "go-fs has found no speaker to play on.";
+    const rooms = this._allRooms().filter((r) => this._selected.has(r.room));
+    if (rooms.length === 0) {
+      this._toast = this._allRooms().length > 0 ? "Pick a speaker to play on." : "go-fs has found no speaker to play on.";
       this._render();
       return;
     }
-    const body = { group: this._target, source };
+    const lead = rooms.find((r) => r.group.coordinator === r.uuid &&
+      rooms.some((o) => o !== r && o.group.id === r.group.id)) || rooms[0];
+    const order = [lead, ...rooms.filter((r) => r !== lead)].map((r) => r.room);
+    const body = { rooms: order, source };
     body[kind] = id;
-    const group = this._groups.find((g) => g.id === this._target);
-    this._act("play", body, "Playing on " + (group ? group.name : "the speakers") + ".");
+    this._act("play", body, "Playing on " + order.join(", ") + ".");
   }
 
   // --- what the card does ------------------------------------------------
@@ -634,9 +778,7 @@ class GofsCard extends HTMLElement {
   _wire() {
     const root = this.shadowRoot;
     root.querySelectorAll("[data-tab]").forEach((tab) => tab.addEventListener("click", () => {
-      this._view = tab.dataset.tab;
-      this._toast = "";
-      this._render();
+      this._openTab(tab.dataset.tab);
     }));
     root.querySelector("[data-do='refresh']").addEventListener("click", () => {
       this._toast = "Searching for speakers…";
@@ -705,23 +847,18 @@ class GofsCard extends HTMLElement {
       }
     });
 
-    const target = root.querySelector("select[data-do='target']");
-    if (target) {
-      target.addEventListener("change", () => {
-        this._target = target.value;
-        try {
-          window.localStorage.setItem(this._key("target"), this._target);
-        } catch (e) {
-          // a browser that keeps nothing chooses again next time
-        }
-      });
-    }
-    root.querySelectorAll("[data-source]:not([data-play])").forEach((button) => button.addEventListener("click", () => {
-      const source = this._sources.find((s) => s.id === button.dataset.source);
-      this._browse = { source, path: [] };
-      this._items = null;
-      this._query = "";
-      this._render();
+    // a room chosen is marked where it is, which keeps the row scrolled
+    root.querySelectorAll("[data-room]").forEach((button) => button.addEventListener("click", () => {
+      const room = button.dataset.room;
+      const on = !this._selected.has(room);
+      if (on) {
+        this._selected.add(room);
+      } else {
+        this._selected.delete(room);
+      }
+      this._preselect = false;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", String(on));
     }));
     const search = root.querySelector("input[data-do='search']");
     if (search) {
@@ -745,13 +882,14 @@ class GofsCard extends HTMLElement {
 }
 
 // The editor asks for the address of go-fs and the token, which is all the
-// card needs.
+// card needs, and for how the card shows the speakers and the repositories.
 class GofsCardEditor extends HTMLElement {
   setConfig(config) {
     this._config = { ...config };
     if (!this._drawn) {
       this._draw();
     }
+    this._loadSources();
   }
 
   set hass(hass) {
@@ -764,21 +902,40 @@ class GofsCardEditor extends HTMLElement {
       <style>
         .gofs-editor { display: grid; gap: 12px; }
         .gofs-editor label { display: grid; gap: 4px; font-size: 0.9em; color: var(--secondary-text-color); }
-        .gofs-editor input, .gofs-editor select { font: inherit; padding: 8px; border-radius: 6px;
+        .gofs-editor label.check { display: flex; align-items: center; gap: 8px; color: var(--primary-text-color); }
+        .gofs-editor input:not([type="checkbox"]), .gofs-editor select { font: inherit; padding: 8px; border-radius: 6px;
           border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
+        .gofs-editor small { color: var(--secondary-text-color); }
       </style>
       <div class="gofs-editor">
         <label>Address of go-fs<input name="url" placeholder="https://files.example.com"></label>
         <label>Token that sets allowHomeAssistant<input name="token" type="password" autocomplete="off" placeholder="gofs_…"></label>
         <label>Title<input name="title" placeholder="go-fs"></label>
-        <label>Opens on<select name="view"><option value="speakers">Speakers</option><option value="browse">Browse</option></select></label>
+        <label>Opens on<select name="view"></select></label>
+        <label>Default speaker<input name="default_speaker" placeholder="Küche">
+          <small>Played on while nothing plays. * stands for any characters, ? for one.</small></label>
+        <label>Ignore speakers<input name="ignore_speakers" placeholder="Bad, Sub*">
+          <small>Rooms the card leaves out, apart by commas. * and ? as above.</small></label>
+        <label class="check"><input name="search" type="checkbox"> Show a search box on the tab of a repository</label>
       </div>`;
+    this._fillViews();
     this.querySelectorAll("input, select").forEach((field) => {
-      field.value = this._config[field.name] || (field.name === "view" ? "speakers" : "");
+      if (field.type === "checkbox") {
+        field.checked = this._config[field.name] === true;
+      } else if (field.name === "ignore_speakers") {
+        field.value = names(this._config.ignore_speakers).join(", ");
+      } else if (field.name !== "view") {
+        field.value = this._config[field.name] || "";
+      }
       field.addEventListener("change", () => {
         const config = { ...this._config };
-        if (field.value) {
-          config[field.name] = field.value;
+        let value = field.type === "checkbox" ? field.checked : field.value.trim();
+        if (field.name === "ignore_speakers") {
+          value = names(value);
+          value = value.length > 0 ? value : "";
+        }
+        if (value) {
+          config[field.name] = value;
         } else {
           delete config[field.name];
         }
@@ -786,6 +943,42 @@ class GofsCardEditor extends HTMLElement {
         this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
       });
     });
+  }
+
+  // fillViews offers Speakers and the repositories go-fs answered, and the
+  // view of the configuration if it is none of them.
+  _fillViews() {
+    const select = this.querySelector("select[name='view']");
+    if (!select) {
+      return;
+    }
+    const want = this._config.view || "speakers";
+    const views = [{ id: "speakers", title: "Speakers" }, ...(this._sources || [])];
+    if (!views.some((v) => v.id === want)) {
+      views.push({ id: want, title: want === "browse" ? "The first repository" : want });
+    }
+    select.innerHTML = views.map((v) => `<option value="${esc(v.id)}">${esc(v.title)}</option>`).join("");
+    select.value = want;
+  }
+
+  async _loadSources() {
+    const { url, token } = this._config;
+    const key = (url || "") + "\u0000" + (token || "");
+    if (!url || !token || this._fetched === key) {
+      this._fillViews();
+      return;
+    }
+    this._fetched = key;
+    try {
+      const res = await fetch(String(url).replace(/\/+$/, "") + "/.go-fs/ha/api/info",
+        { headers: { Authorization: "Bearer " + token } });
+      this._sources = res.ok ? ((await res.json()).sources || []) : [];
+    } catch (e) {
+      this._sources = [];
+    }
+    if (this._fetched === key) {
+      this._fillViews();
+    }
   }
 }
 
