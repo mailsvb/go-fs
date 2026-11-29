@@ -1,6 +1,7 @@
 package httpd
 
 import (
+	"io"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -92,6 +93,20 @@ func TestJellyfinRadioAsHomeAssistantBrowsesIt(t *testing.T) {
 	_ = res.Body.Close()
 	if res.StatusCode != http.StatusFound || res.Header.Get("Location") != diggi || res.Header.Get("Cache-Control") != "no-store" {
 		t.Errorf("the stream answered %d to %q", res.StatusCode, res.Header.Get("Location"))
+	}
+	// a Sonos speaker refuses a redirect of type text/html, as http.Redirect
+	// gives one, with UPnP error 714
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		req, _ := http.NewRequest(method, server.url("/Audio/"+one.Id+"/universal?api_key="+token), nil)
+		res, err := http.DefaultTransport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		_ = res.Body.Close()
+		if typ := res.Header.Get("Content-Type"); typ != "" || len(body) != 0 {
+			t.Errorf("%s: the redirect has type %q and %d bytes of body", method, typ, len(body))
+		}
 	}
 	if record := server.logs.find("http radio station"); record == nil || record["station"] != "1LIVE DIGGI" {
 		t.Errorf("the station is logged as %v", record)
