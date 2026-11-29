@@ -1,8 +1,9 @@
-// Package radio reads the station files of a music library: a playlist that
-// names the stream of an internet radio station, as .m3u, .m3u8, .pls or
-// .strm, which a jellyfin or a subsonic repository that sets radio lists as
-// its stations. go-fs never connects to a station; a client is sent to the
-// stream the file names.
+// Package radio reads and writes the station files of a radio repository: a
+// playlist that names the stream of an internet radio station, as .m3u,
+// .m3u8, .pls or .strm, with an image of the same name beside it as its
+// logo. The Radio page adds, edits and removes them, and Home Assistant
+// plays them on Sonos speakers. go-fs never connects to a station; a speaker
+// is told the stream the file names.
 package radio
 
 import (
@@ -29,6 +30,10 @@ type Station struct {
 	// Ext is the extension the stream is played as, .mp3 where its URL
 	// does not say otherwise: clients tell the kind of a track by it.
 	Ext string `json:"ext"`
+	// Title is the title the playlist gives the station, #EXTINF or
+	// Title1, "" where it gives none. A file the Radio page wrote has the
+	// name it was given here, which a file name cannot always hold.
+	Title string `json:"title,omitempty"`
 }
 
 // Types are the extensions of station files.
@@ -102,7 +107,8 @@ func Parse(name string, r io.Reader) (Station, error) {
 	if stream == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return Station{}, ErrNotStation
 	}
-	s := Station{Name: strings.TrimSpace(strings.TrimSuffix(name, path.Ext(name))), URL: u.String(), Ext: ".mp3"}
+	s := Station{Name: strings.TrimSpace(strings.TrimSuffix(name, path.Ext(name))), URL: u.String(), Ext: ".mp3",
+		Title: title}
 	if s.Name == "" {
 		s.Name = title
 	}

@@ -111,9 +111,6 @@ type subsonicRequest struct {
 	client string
 	user   *account
 	libs   []*jellyfin.Library
-	// stations are the radio libraries the account sees, which only
-	// getInternetRadioStations answers from.
-	stations []*jellyfin.Library
 }
 
 // serveSubsonic answers a request of an OpenSubsonic client.
@@ -154,14 +151,7 @@ func (s *Server) serveSubsonic(set *settings, w http.ResponseWriter, r *http.Req
 	if !q.login() {
 		return
 	}
-	// the stations are a client's internet radio, not tracks of its library
-	for _, l := range musicLibraries(config.RepositoryTypeSubsonic, q.user) {
-		if l.Radio {
-			q.stations = append(q.stations, l)
-		} else {
-			q.libs = append(q.libs, l)
-		}
-	}
+	q.libs = musicLibraries(config.RepositoryTypeSubsonic, q.user)
 	handler.serve(q)
 }
 

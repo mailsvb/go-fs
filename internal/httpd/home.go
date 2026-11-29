@@ -5,6 +5,9 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
+
+	"github.com/mailsvb/go-fs/internal/config"
 )
 
 // The main URL is where someone arrives who has not said yet what they came
@@ -53,7 +56,8 @@ func homeRequest(r *http.Request) bool {
 // served and an http account can log in, the registry where it is on and
 // someone may look at it, an account of its own or anyone at all, the admin
 // interface where it is on and an account may open it, and the Profile page
-// where some account has a password to change. Each link goes
+// where some account has a password to change, and the Radio page where
+// there is a radio repository and an account can log in. Each link goes
 // to its page, which sends a browser without the session it needs to log in.
 func (s *Server) homeTiles(set *settings, u *url.URL) []homeTile {
 	var tiles []homeTile
@@ -64,6 +68,13 @@ func (s *Server) homeTiles(set *settings, u *url.URL) []homeTile {
 		// the registry page sends whoever it refuses to the login, which
 		// returns there
 		tiles = append(tiles, homeTile{Label: "Registry", Link: registryURL(u), Icon: "i-box"})
+	}
+	if canLogIn(set) && slices.ContainsFunc(set.cfg.MediaSources, func(src config.MediaSource) bool {
+		return src.Type == config.RepositoryTypeRadio
+	}) {
+		// the Radio page sends a browser without a session to log in, which
+		// returns there
+		tiles = append(tiles, homeTile{Label: "Radio", Link: radioURL(), Icon: "i-radio"})
 	}
 	if s.adminAvailable(set) {
 		tiles = append(tiles, homeTile{Label: "Admin", Link: adminURL(&url.URL{Path: "/"}), Icon: "i-gear"})

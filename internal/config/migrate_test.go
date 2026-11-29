@@ -618,7 +618,7 @@ func TestMigrateMovesTheHTTPKeysOfTheLastRelease(t *testing.T) {
 	// keys that came after the tables were never directly in [http], and
 	// registryAnonymousRead is not moved to http.registry.anonymousRead but
 	// removed, which then takes its default
-	newer := map[string]bool{"files": true, "anonymousRead": true}
+	newer := map[string]bool{"files": true, "anonymousRead": true, "sonosDiscoveryInterval": true, "homeAssistantOrigins": true}
 	moved := len(droppedHTTPKeys)
 	for _, key := range httpKeys {
 		if !newer[key.key] {

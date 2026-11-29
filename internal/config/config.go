@@ -345,6 +345,9 @@ type Permissions struct {
 	// Sonos lets a bearer token have Sonos speakers play the files it may
 	// read; accounts do so from a session instead.
 	Sonos bool
+	// HomeAssistant lets a bearer token use the Home Assistant API: browse
+	// the repositories that set homeAssistant and control the speakers.
+	HomeAssistant bool
 }
 
 // Token is a bearer token for the HTTP server: a credential a script or an API
@@ -396,6 +399,15 @@ type Token struct {
 	// http.services.sonos as well, and allowUserFileRetrieve on the paths
 	// played.
 	AllowSonos *bool `toml:"allowSonos,omitempty"`
+
+	// AllowHomeAssistant lets the token use the Home Assistant API below
+	// /.go-fs/ha/, which the go-fs card of a Home Assistant dashboard calls:
+	// browse the radio, jellyfin and subsonic repositories that set
+	// homeAssistant, play their stations and tracks on Sonos speakers, and
+	// control every speaker the server finds. It is independent of paths and
+	// of the rights above: the repositories that set homeAssistant are what
+	// it may read. Controlling the speakers needs http.services.sonos.
+	AllowHomeAssistant *bool `toml:"allowHomeAssistant,omitempty"`
 }
 
 // Permissions resolves the token entry the way User.Permissions resolves an
@@ -411,6 +423,7 @@ func (t Token) Permissions() Permissions {
 		SelfUpdate:    boolOr(t.AllowSelfUpdate, false),
 		Registry:      boolOr(t.AllowRegistry, false),
 		Sonos:         boolOr(t.AllowSonos, false),
+		HomeAssistant: boolOr(t.AllowHomeAssistant, false),
 	}
 }
 
@@ -1009,6 +1022,9 @@ type HTTP struct {
 	// Resolved hands the server: only an account reads them, and
 	// OpenSubsonic clients are answered while there is one.
 	SubsonicFolders []string `toml:"-"`
+	// MediaSources are the radio, jellyfin and subsonic repositories, which
+	// Resolved hands the server for the Radio page and Home Assistant.
+	MediaSources []MediaSource `toml:"-"`
 	// YtDlp and FFmpeg are the programs of general.tools that were found,
 	// with the version they report, or nothing for one that was not; Resolved
 	// hands them to the server. Fetch offers video and audio while YtDlp is.
@@ -1156,6 +1172,34 @@ type HTTPServices struct {
 	// are asked directly besides those a search finds: for speakers on a
 	// network the search does not reach.
 	SonosSpeakers []string `toml:"sonosSpeakers"`
+	// SonosDiscoveryInterval is how often, in seconds, the server searches
+	// the network for speakers in the background, while Sonos is on. The
+	// speakers found are kept, and every request takes them from what was
+	// kept rather than searching itself. 60 when not set; at least 10.
+	SonosDiscoveryInterval int `toml:"sonosDiscoveryInterval"`
+	// HomeAssistantOrigins are the origins, such as
+	// https://ha.example.com, whose pages may call the Home Assistant API
+	// below /.go-fs/ha/, which the go-fs card of a Home Assistant dashboard
+	// does from the browser. Empty lets any origin call it: the API takes
+	// nothing but a bearer token that sets allowHomeAssistant, which a
+	// browser never sends by itself.
+	HomeAssistantOrigins []string `toml:"homeAssistantOrigins"`
+}
+
+// DefaultSonosDiscoveryInterval is how often the speakers are searched for
+// when http.services.sonosDiscoveryInterval is not set, in seconds.
+const DefaultSonosDiscoveryInterval = 60
+
+// minSonosDiscoveryInterval is the shortest interval accepted: a search
+// sends to every interface and waits for the answers.
+const minSonosDiscoveryInterval = 10
+
+// SonosInterval is how often the speakers are searched for.
+func (h HTTPServices) SonosInterval() time.Duration {
+	if h.SonosDiscoveryInterval == 0 {
+		return DefaultSonosDiscoveryInterval * time.Second
+	}
+	return time.Duration(h.SonosDiscoveryInterval) * time.Second
 }
 
 // HTTPRegistry is [http.registry]: who may pull from the container registry,
@@ -1344,9 +1388,10 @@ func Default() Config {
 				LoginLockout:         60,
 			},
 			HTTPServices: HTTPServices{
-				Files:         true,
-				EnableS3:      true,
-				WebDAVClients: DefaultWebDAVClients(),
+				Files:                  true,
+				EnableS3:               true,
+				WebDAVClients:          DefaultWebDAVClients(),
+				SonosDiscoveryInterval: DefaultSonosDiscoveryInterval,
 			},
 			HTTPRegistry: HTTPRegistry{
 				RegistryAnonymousRead: true,
@@ -1694,6 +1739,7 @@ func (c Config) Resolved() Config {
 	c.HTTP.JellyfinFolders = c.JellyfinFolders()
 	c.HTTP.JellyfinName, c.HTTP.JellyfinURL = c.JellyfinServer()
 	c.HTTP.SubsonicFolders = c.SubsonicFolders()
+	c.HTTP.MediaSources = c.MediaSources()
 	c.HTTP.YtDlp = FindTool(ToolYtDlp, c.General.Tools.YtDlp)
 	c.HTTP.FFmpeg = FindTool(ToolFFmpeg, c.General.Tools.FFmpeg)
 	return c
@@ -2140,6 +2186,14 @@ func (c Config) validateHTTP() error {
 			return fmt.Errorf("http.services.sonosSpeakers[%d]: %w", i, err)
 		}
 	}
+	if h.SonosDiscoveryInterval != 0 && h.SonosDiscoveryInterval < minSonosDiscoveryInterval {
+		return fmt.Errorf("http.services.sonosDiscoveryInterval has to be at least %d seconds", minSonosDiscoveryInterval)
+	}
+	for i, origin := range h.HomeAssistantOrigins {
+		if _, err := HomeAssistantOrigin(origin); err != nil {
+			return fmt.Errorf("http.services.homeAssistantOrigins[%d]: %w", i, err)
+		}
+	}
 	if h.MaxUploadSize < 0 {
 		return errors.New("http.connection.maxUploadSize cannot be negative")
 	}
@@ -2318,6 +2372,19 @@ func SonosSpeaker(raw string) (string, error) {
 		return "", fmt.Errorf("%q names no port", raw)
 	}
 	return net.JoinHostPort(host, port), nil
+}
+
+// HomeAssistantOrigin reads one entry of http.services.homeAssistantOrigins:
+// an http or https origin, scheme, host and port where it is not the
+// scheme's own, with no path. It is returned as a browser sends it in an
+// Origin header, lower case and without a trailing slash.
+func HomeAssistantOrigin(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", fmt.Errorf("%q is not an origin such as https://ha.example.com:8123", raw)
+	}
+	return strings.ToLower(u.Scheme + "://" + u.Host), nil
 }
 
 // ParseProxy reads one entry of http.main.trustedProxies: an address, or a CIDR

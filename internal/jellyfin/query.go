@@ -157,11 +157,6 @@ func candidates(libs []*Library, q Query) []Item {
 	}
 	var items []Item
 	for _, l := range libs {
-		if l.Radio && parent == nil {
-			// the stations are browsed in their library, and are not among
-			// the albums and the tracks of every library a client lists
-			continue
-		}
 		if types[typeAlbum] {
 			items = appendAll(items, l.Albums)
 		}
