@@ -1372,8 +1372,8 @@ func Default() Config {
 				LoginLockout:         60,
 			},
 			HTTPServices: HTTPServices{
-				Files:         true,
-				EnableS3:      true,
+				Files:                  true,
+				EnableS3:               true,
 				WebDAVClients:          DefaultWebDAVClients(),
 				SonosDiscoveryInterval: DefaultSonosDiscoveryInterval,
 			},
