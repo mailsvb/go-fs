@@ -534,6 +534,13 @@ func (s *Server) Start(ctx context.Context) error {
 		defer s.wg.Done()
 		s.runCleanup(ctx)
 	}()
+	// the speakers are searched for in the background, so that no request
+	// waits for a search; see sonos_discovery.go
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.runSonosDiscovery(ctx)
+	}()
 	return nil
 }
 

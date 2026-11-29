@@ -1156,6 +1156,34 @@ type HTTPServices struct {
 	// are asked directly besides those a search finds: for speakers on a
 	// network the search does not reach.
 	SonosSpeakers []string `toml:"sonosSpeakers"`
+	// SonosDiscoveryInterval is how often, in seconds, the server searches
+	// the network for speakers in the background, while Sonos is on. The
+	// speakers found are kept, and every request takes them from what was
+	// kept rather than searching itself. 60 when not set; at least 10.
+	SonosDiscoveryInterval int `toml:"sonosDiscoveryInterval"`
+	// HomeAssistantOrigins are the origins, such as
+	// https://ha.example.com, whose pages may call the Home Assistant API
+	// below /.go-fs/ha/, which the go-fs card of a Home Assistant dashboard
+	// does from the browser. Empty lets any origin call it: the API takes
+	// nothing but a bearer token that sets allowHomeAssistant, which a
+	// browser never sends by itself.
+	HomeAssistantOrigins []string `toml:"homeAssistantOrigins"`
+}
+
+// DefaultSonosDiscoveryInterval is how often the speakers are searched for
+// when http.services.sonosDiscoveryInterval is not set, in seconds.
+const DefaultSonosDiscoveryInterval = 60
+
+// minSonosDiscoveryInterval is the shortest interval accepted: a search
+// sends to every interface and waits for the answers.
+const minSonosDiscoveryInterval = 10
+
+// SonosInterval is how often the speakers are searched for.
+func (h HTTPServices) SonosInterval() time.Duration {
+	if h.SonosDiscoveryInterval == 0 {
+		return DefaultSonosDiscoveryInterval * time.Second
+	}
+	return time.Duration(h.SonosDiscoveryInterval) * time.Second
 }
 
 // HTTPRegistry is [http.registry]: who may pull from the container registry,
@@ -1346,7 +1374,8 @@ func Default() Config {
 			HTTPServices: HTTPServices{
 				Files:         true,
 				EnableS3:      true,
-				WebDAVClients: DefaultWebDAVClients(),
+				WebDAVClients:          DefaultWebDAVClients(),
+				SonosDiscoveryInterval: DefaultSonosDiscoveryInterval,
 			},
 			HTTPRegistry: HTTPRegistry{
 				RegistryAnonymousRead: true,
@@ -2140,6 +2169,14 @@ func (c Config) validateHTTP() error {
 			return fmt.Errorf("http.services.sonosSpeakers[%d]: %w", i, err)
 		}
 	}
+	if h.SonosDiscoveryInterval != 0 && h.SonosDiscoveryInterval < minSonosDiscoveryInterval {
+		return fmt.Errorf("http.services.sonosDiscoveryInterval has to be at least %d seconds", minSonosDiscoveryInterval)
+	}
+	for i, origin := range h.HomeAssistantOrigins {
+		if _, err := HomeAssistantOrigin(origin); err != nil {
+			return fmt.Errorf("http.services.homeAssistantOrigins[%d]: %w", i, err)
+		}
+	}
 	if h.MaxUploadSize < 0 {
 		return errors.New("http.connection.maxUploadSize cannot be negative")
 	}
@@ -2318,6 +2355,19 @@ func SonosSpeaker(raw string) (string, error) {
 		return "", fmt.Errorf("%q names no port", raw)
 	}
 	return net.JoinHostPort(host, port), nil
+}
+
+// HomeAssistantOrigin reads one entry of http.services.homeAssistantOrigins:
+// an http or https origin, scheme, host and port where it is not the
+// scheme's own, with no path. It is returned as a browser sends it in an
+// Origin header, lower case and without a trailing slash.
+func HomeAssistantOrigin(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", fmt.Errorf("%q is not an origin such as https://ha.example.com:8123", raw)
+	}
+	return strings.ToLower(u.Scheme + "://" + u.Host), nil
 }
 
 // ParseProxy reads one entry of http.main.trustedProxies: an address, or a CIDR
