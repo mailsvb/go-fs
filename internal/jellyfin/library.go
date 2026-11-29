@@ -45,10 +45,10 @@ type Library struct {
 	Title string
 	// Folder is the repository's folder as the HTTP server serves it, and
 	// Path where it is on disk.
-	Folder string
-	Path   string
-	ID     string
-	Built  time.Time
+	Folder  string
+	Path    string
+	ID      string
+	Built   time.Time
 	Tracks  []*Track
 	Albums  []*Album
 	Artists []*Artist
