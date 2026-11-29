@@ -106,6 +106,7 @@ type cacheMeta struct {
 	Listed   string          `json:"listed,omitempty"`
 	Packages int             `json:"packages,omitempty"`
 	Albums   int             `json:"albums,omitempty"`
+	Stations int             `json:"stations,omitempty"`
 	Built    time.Time       `json:"built,omitzero"`
 }
 
@@ -120,7 +121,7 @@ type cachedPackage struct {
 func (r *runner) meta() cacheMeta {
 	repo, _ := json.Marshal(r.repo)
 	return cacheMeta{Version: cacheVersion, Type: r.repo.Type, Folder: r.folder, SigningKey: r.repo.SigningKey,
-		Repo: repo, Listed: r.listed, Packages: r.status.Packages, Albums: r.status.Albums, Built: r.status.Built}
+		Repo: repo, Listed: r.listed, Packages: r.status.Packages, Albums: r.status.Albums, Stations: r.status.Stations, Built: r.status.Built}
 }
 
 // restore takes what the cache kept: the packages read, when they were read
@@ -162,6 +163,7 @@ func (r *runner) restore() {
 		r.listed = kept.Listed
 		r.status.Packages = kept.Packages
 		r.status.Albums = kept.Albums
+		r.status.Stations = kept.Stations
 		r.status.Built = kept.Built
 	}
 	r.log.Debug("repository cache restored", "packages", len(r.known), "listed", r.listed != "")

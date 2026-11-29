@@ -193,3 +193,75 @@ func TestJellyfinRestartReadsNoTrackAgain(t *testing.T) {
 		t.Errorf("after a restart the status is %+v", again.status)
 	}
 }
+
+// radioOf is the radio library of the repository music, nil when none is
+// published.
+func radioOf() *jellyfin.Library {
+	for _, l := range jellyfin.Libraries("jellyfin") {
+		if l.Name == "music/radio" {
+			return l
+		}
+	}
+	return nil
+}
+
+func TestJellyfinRadioListsTheStationFiles(t *testing.T) {
+	r, folder := newJellyfinRunner(t)
+	t.Cleanup(func() { jellyfin.Retire("jellyfin", "music/radio") })
+	putFile(t, folder, "Band/01.mp3", audiotest.MP3(audiotest.Tags{Title: "One", Artist: "Band", Album: "First"}, 20, true))
+	putFile(t, folder, "Sender/1LIVE.m3u", []byte("#EXTM3U\nhttps://stream.example/1live.mp3\n"))
+	putFile(t, folder, "Band/album.m3u", []byte("01.mp3\n"))
+
+	// without radio, a playlist is no package
+	if err := r.update(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if radioOf() != nil || r.status.Packages != 1 || len(r.skipped) != 0 {
+		t.Fatalf("without radio: %+v, skipped %v", r.status, r.skipped)
+	}
+
+	// a reload with radio set makes a runner of its own
+	r.repo.Radio = true
+	r.kind.(*musicKind).repo.Radio = true
+	r.listed = ""
+	if err := r.update(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	l := radioOf()
+	if l == nil || !l.Radio || l.Title != "Radio" || len(l.Tracks) != 1 || l.Tracks[0].Name != "1LIVE" ||
+		l.Tracks[0].Station == nil || len(l.Albums) != 1 || l.Albums[0].Name != "Sender" || len(l.Artists) != 0 {
+		t.Fatalf("the radio library %+v", l)
+	}
+	if !slices.Equal(titles(published(t)), []string{"One"}) {
+		t.Errorf("the music library holds %q", titles(published(t)))
+	}
+	if r.status.Stations != 1 || r.status.Packages != 2 {
+		t.Errorf("status %+v", r.status)
+	}
+	// a playlist of files is no station, and is said to be skipped
+	if _, ok := r.skipped["Band/album.m3u"]; !ok {
+		t.Errorf("skipped %v", r.skipped)
+	}
+
+	// a logo is a change
+	putFile(t, folder, "Sender/1live.png", audiotest.PNG)
+	if err := r.update(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if next := radioOf(); next == l {
+		t.Error("a new logo did not build the radio again")
+	} else if file, _, ok := jellyfin.CoverOf(next.Tracks[0]); !ok || filepath.Base(file) != "1live.png" {
+		t.Errorf("the logo %q", file)
+	}
+
+	// the last station taken away takes the radio library away
+	if err := os.Remove(filepath.Join(folder, "Sender", "1LIVE.m3u")); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.update(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if radioOf() != nil {
+		t.Error("the radio library without a station is still published")
+	}
+}

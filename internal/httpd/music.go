@@ -45,6 +45,10 @@ func musicLibraries(kind string, user *account) []*jellyfin.Library {
 // saving. via names the API and client the program that asks, for the log.
 func (s *Server) serveTrack(set *settings, w http.ResponseWriter, r *http.Request, user *account,
 	t *jellyfin.Track, download bool, via, client string) {
+	if t.Station != nil && !download {
+		s.serveStation(set, w, r, user, t, via, client)
+		return
+	}
 	file, err := logging.Open(s.logFor(r), t.OnDisk())
 	if err != nil {
 		s.logFor(r).Warn(via+" cannot open a track", "file", t.Virtual(), "error", err)
@@ -75,6 +79,17 @@ func (s *Server) serveTrack(set *settings, w http.ResponseWriter, r *http.Reques
 	s.logFor(r).Info("http download", "user", user.name, "file", t.Virtual(), "bytes", bytesSent,
 		"size", info.Size(), "via", via, "client", client,
 		"address", clientAddress(set, r), "took", time.Since(started).Round(time.Millisecond))
+}
+
+// serveStation sends a player that asks for the stream of a station to the
+// stream itself. go-fs does not connect to a station: what the station file
+// names is the player's to fetch, with the title of what plays.
+func (s *Server) serveStation(set *settings, w http.ResponseWriter, r *http.Request, user *account,
+	t *jellyfin.Track, via, client string) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, t.Station.URL, http.StatusFound)
+	s.logFor(r).Info("http radio station", "user", user.name, "file", t.Virtual(), "station", t.Name,
+		"via", via, "client", client, "address", clientAddress(set, r))
 }
 
 // serveCover sends the image of an item: the image file beside its tracks,

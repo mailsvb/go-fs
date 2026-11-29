@@ -631,6 +631,30 @@ with `{"session":"<id>","index":<n>}`, and `end`, with `{"session":"<id>"}`,
 take a `POST`. A queue is the account's own; another account is told it is not
 there.
 
+A program plays the same way with a [bearer token](PROTOCOLS.md#bearer-tokens)
+that sets `allowSonos`, on the paths the token may read. That is how
+[Home Assistant](REPOSITORIES.md#home-assistant) plays whole folders. A token
+is never sent by a browser that another site could make post, so it needs no
+session. Two more things suit a program:
+
+- **Rooms by name:** `"rooms": ["Wohnzimmer", "Küche"]`, whatever their case,
+  stands in for `group` and `join`. Exactly those rooms play, and the first one
+  leads. It leaves the group it played in if it didn't lead that group, and the
+  rooms grouped with it that aren't named leave it. A room that cannot be told
+  to leave plays along and is listed in `"failed"`. An unknown room is answered
+  `404`. For `state` (as `&room=`), `pause`, `resume`, `stop`, `volume` and
+  `ungroup`, the first room names the group it plays in.
+- **A folder:** `play` on a folder rather than a file plays its audio files by
+  name, as the listing sorts them, from the one at `"index"` (default 0). It
+  skips hidden files and subfolders and plays at most 1000 files. `"volume"`
+  with `play` sets the group's volume before the first file starts.
+
+```sh
+curl -H "Authorization: Bearer gofs_…" -H "Content-Type: application/json" \
+  -d '{"rooms":["Wohnzimmer","Küche"],"volume":15}' \
+  "http://192.168.0.10:9080/music/Weihnachten/?go-fs=sonos&sonos=play"
+```
+
 ## Fetching a file from a URL
 
 An account that has logged in through the form, and may create files in a

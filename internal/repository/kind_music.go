@@ -12,6 +12,7 @@ import (
 	"github.com/mailsvb/go-fs/internal/audio"
 	"github.com/mailsvb/go-fs/internal/config"
 	"github.com/mailsvb/go-fs/internal/jellyfin"
+	"github.com/mailsvb/go-fs/internal/radio"
 )
 
 // newMusicKind makes the kind of a jellyfin or a subsonic repository, which
@@ -34,14 +35,18 @@ type musicKind struct {
 	// albums is how many albums it has.
 	published bool
 	albums    int
+	// stations is how many stations the radio library has, which is
+	// published while there is one.
+	stations int
 }
 
 // musicRelease is an audio file that was read, and musicEntry one ready to
 // be listed. Each file is a package of its own, of which there are no
 // versions: the group is the file.
 type musicRelease struct {
-	path  string
-	track audio.Track
+	path    string
+	track   audio.Track
+	station *radio.Station
 }
 
 type musicEntry struct{ jellyfin.Source }
@@ -63,11 +68,18 @@ var audioTypes = map[string]bool{".mp3": true, ".flac": true, ".m4a": true, ".aa
 
 func (k *musicKind) keyID() string { return "" }
 func (k *musicKind) isPackage(name string) bool {
-	return audioTypes[strings.ToLower(filepath.Ext(name))]
+	return audioTypes[strings.ToLower(filepath.Ext(name))] || k.repo.Radio && radio.IsStationFile(name)
 }
 func (k *musicKind) skipDir(string) bool { return false }
 
 func (k *musicKind) open(path string) (release, error) {
+	if radio.IsStationFile(path) {
+		station, err := radio.Read(path)
+		if err != nil {
+			return nil, err
+		}
+		return &musicRelease{path: path, station: &station}, nil
+	}
 	track, err := audio.Read(path)
 	if err != nil {
 		return nil, err
@@ -80,8 +92,9 @@ func (k *musicKind) admit(r release, href string) (entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	read := r.(*musicRelease)
 	return musicEntry{jellyfin.Source{Href: href, Size: info.Size(), ModTime: info.ModTime(),
-		Track: r.(*musicRelease).track}}, nil
+		Track: read.track, Station: read.station}}, nil
 }
 
 func (k *musicKind) decode(raw []byte) (entry, error) {
@@ -92,31 +105,72 @@ func (k *musicKind) decode(raw []byte) (entry, error) {
 	return e, nil
 }
 
-// inputs are the covers beside the tracks, so that one that is added or
-// replaced is shown.
+// inputs are the covers beside the tracks and the logos beside the station
+// files, so that one that is added or replaced is shown.
 func (k *musicKind) inputs(entries []entry) string {
-	return jellyfin.Listing(jellyfin.Covers(k.folder, k.folders(entries)))
+	_, stations := split(entries)
+	return jellyfin.Listing(jellyfin.Covers(k.folder, k.folders(entries))) +
+		jellyfin.Listing(jellyfin.Logos(k.folder, hrefsOf(stations)))
 }
 
+// radioName is the name the radio library of the repository is published
+// under, which no repository's name is, since none has a slash.
+func (k *musicKind) radioName() string { return k.repo.Name + "/radio" }
+
 func (k *musicKind) write(entries []entry, now time.Time) error {
-	sources := make([]jellyfin.Source, len(entries))
-	for i, e := range entries {
-		sources[i] = e.(musicEntry).Source
-	}
+	tracks, stations := split(entries)
 	covers := jellyfin.Covers(k.folder, k.folders(entries))
-	library := jellyfin.Build(k.repo.Name, k.repo.DisplayName(), k.repo.Folder, k.folder, sources, covers, now)
+	library := jellyfin.Build(k.repo.Name, k.repo.DisplayName(), k.repo.Folder, k.folder, tracks, covers, now)
 	jellyfin.Publish(k.repo.Type, library)
+	if len(stations) > 0 {
+		logos := jellyfin.Logos(k.folder, hrefsOf(stations))
+		jellyfin.Publish(k.repo.Type, jellyfin.BuildRadio(k.radioName(), radioTitle, k.repo.Folder, k.folder,
+			stations, covers, logos, now))
+	} else {
+		jellyfin.Retire(k.repo.Type, k.radioName())
+	}
 	k.published = true
 	k.albums = len(library.Albums)
+	k.stations = len(stations)
 	return nil
+}
+
+// radioTitle is what clients show of a radio library.
+const radioTitle = "Radio"
+
+// split parts the entries into audio files and station files.
+func split(entries []entry) (tracks, stations []jellyfin.Source) {
+	for _, e := range entries {
+		if s := e.(musicEntry).Source; s.Station != nil {
+			stations = append(stations, s)
+		} else {
+			tracks = append(tracks, s)
+		}
+	}
+	return tracks, stations
+}
+
+func hrefsOf(sources []jellyfin.Source) []string {
+	hrefs := make([]string, len(sources))
+	for i, s := range sources {
+		hrefs[i] = s.Href
+	}
+	return hrefs
 }
 
 func (k *musicKind) written() bool { return k.published }
 
-// retire takes the library away from the clients when the repository stops.
-func (k *musicKind) retire() { jellyfin.Retire(k.repo.Type, k.repo.Name) }
+// retire takes the libraries away from the clients when the repository
+// stops.
+func (k *musicKind) retire() {
+	jellyfin.Retire(k.repo.Type, k.repo.Name)
+	jellyfin.Retire(k.repo.Type, k.radioName())
+}
 
-func (k *musicKind) report(status *Status) { status.Albums = k.albums }
+func (k *musicKind) report(status *Status) {
+	status.Albums = k.albums
+	status.Stations = k.stations
+}
 
 func (k *musicKind) folders(entries []entry) []string {
 	hrefs := make([]string, len(entries))

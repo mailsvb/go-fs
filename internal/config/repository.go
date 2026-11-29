@@ -63,6 +63,15 @@ type Repository struct {
 	// Icon is the image the F-Droid app shows of an fdroid repository, a
 	// file in its folder by its path in it, such as /icon.png.
 	Icon string `toml:"icon,omitempty"`
+	// Radio has a jellyfin or a subsonic repository list the station files
+	// in its folder, .m3u, .m3u8, .pls or .strm playlists that each name the
+	// stream of an internet radio station, as a library of their own named
+	// Radio, in folders as albums: Jellyfin clients and Home Assistant
+	// browse and play them as tracks, OpenSubsonic clients as internet
+	// radio stations. An image beside a station file with its name, such
+	// as "1LIVE.png" beside "1LIVE.m3u", is its logo. A client is sent to
+	// the stream itself, which go-fs never connects to. False when not set.
+	Radio bool `toml:"radio,omitempty"`
 }
 
 // DisplayName is the name a client shows of the repository.
@@ -412,6 +421,9 @@ func (r Repository) validateFDroid() error {
 // repository: its files are music, of which there are no versions to remove.
 func (r Repository) validateMusic() error {
 	if !IsMusicType(r.Type) {
+		if r.Radio {
+			return errors.New("radio is for a jellyfin or a subsonic repository only")
+		}
 		return nil
 	}
 	if r.Keep != 0 {

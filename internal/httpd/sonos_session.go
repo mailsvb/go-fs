@@ -396,7 +396,7 @@ func (s *Server) sonosTell(ctx context.Context, ss *sonosSession) bool {
 			ss.finish(sessionStopped, "Playing on Sonos was switched off.")
 			return false
 		}
-		if user := accountNamed(set.accounts, ss.owner); user == nil || !fetchGranted(user, virtual, actRead) {
+		if user := sonosOwner(set, ss.owner); user == nil || !fetchGranted(user, virtual, actRead) {
 			ss.finish(sessionStopped, "The account may no longer play "+name+".")
 			return false
 		}
@@ -432,6 +432,20 @@ func (s *Server) sonosTell(ctx context.Context, ss *sonosSession) bool {
 		s.log.Debug("http sonos session plays", "file", virtual, "room", group.Coordinator.Room)
 		return true
 	}
+}
+
+// sonosOwner is the account or the bearer token a session plays for, as it
+// is configured now, or nil where it is gone, or is a token that expired or
+// no longer sets allowSonos.
+func sonosOwner(set *settings, name string) *account {
+	if !strings.HasPrefix(name, tokenPrefix) {
+		return accountNamed(set.accounts, name)
+	}
+	token := accountNamed(set.tokens, name)
+	if token == nil || tokenExpired(token) || !token.perms.Sonos {
+		return nil
+	}
+	return token
 }
 
 // advance moves to the next file, reporting whether there is one.

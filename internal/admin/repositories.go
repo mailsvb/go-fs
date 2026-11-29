@@ -39,6 +39,7 @@ type repositoryJSON struct {
 	Title        string `json:"title"`
 	Description  string `json:"description"`
 	Icon         string `json:"icon"`
+	Radio        bool   `json:"radio"`
 }
 
 // repositorySaveBody stores a repository.
@@ -113,6 +114,7 @@ func (h *Handler) handleRepositorySave(w http.ResponseWriter, r *http.Request) {
 		PollInterval: posted.PollInterval,
 		Title:        strings.TrimSpace(posted.Title),
 		Description:  strings.TrimSpace(posted.Description),
+		Radio:        posted.Radio && config.IsMusicType(strings.TrimSpace(posted.Type)),
 	}
 	if repo.Name == "" {
 		http.Error(w, "name the repository", http.StatusBadRequest)

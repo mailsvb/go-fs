@@ -1,6 +1,7 @@
 package httpd
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -46,7 +47,9 @@ import (
 // http.services.sonosSpeakers names, and no other host: the dialog names a group by
 // the id of its coordinator, which the server looks up among what it found.
 // Playing a file is offered as sending one is, to a session of an account
-// that may read it.
+// that may read it, and to a bearer token that sets allowSonos, which is how
+// Home Assistant plays: it may name the rooms rather than the groups, and a
+// folder rather than a file.
 
 const (
 	actionSonos = "sonos"
@@ -162,6 +165,14 @@ func (st *sonosState) merge(group sonos.Group) {
 		}
 	}
 	st.groups = kept
+}
+
+// forget has the next request search for the groups again, which speakers
+// told to leave theirs changed in ways only they know.
+func (st *sonosState) forget() {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.found = time.Time{}
 }
 
 // split has the cache know that every speaker of the group plays on its own,
@@ -333,10 +344,17 @@ type sonosRequest struct {
 	Group string `json:"group"`
 	// Join is more groups to play the file along with Group, which their
 	// speakers join.
-	Join   []string `json:"join,omitempty"`
+	Join []string `json:"join,omitempty"`
+	// Rooms names the speakers to play on by their rooms, in place of Group
+	// and Join, as a program that knows the rooms rather than the ids does:
+	// those rooms play, and no other, led by the first. Any other call takes
+	// the group the first room plays in.
+	Rooms  []string `json:"rooms,omitempty"`
 	Volume *int     `json:"volume,omitempty"`
 	// Files is the queue to play, names of files of the folder of the file
-	// played first, in order; none is that file alone.
+	// played first, in order; none is that file alone. A request on a
+	// folder rather than a file plays its audio files, by name, from the
+	// one at Index.
 	Files []string `json:"files,omitempty"`
 	// Session and Index are what skip and end name.
 	Session string `json:"session,omitempty"`
@@ -382,8 +400,8 @@ func (s *Server) handleSonos(set *settings, w http.ResponseWriter, r *http.Reque
 	if method == http.MethodPost && !s.sameSite(set, w, r) {
 		return
 	}
-	if !maySend(cred, target.Virtual) {
-		s.logFor(r).Info("http sonos refused, no session of an account that may read here",
+	if !maySonos(cred, target.Virtual) {
+		s.logFor(r).Info("http sonos refused, no session of an account or token that may read here",
 			"user", nameOf(cred.user), "path", target.Virtual, "address", clientAddress(set, r))
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
@@ -410,6 +428,9 @@ func (s *Server) handleSonos(set *settings, w http.ResponseWriter, r *http.Reque
 	switch op {
 	case "state":
 		req.Group = r.URL.Query().Get("group")
+		if room := r.URL.Query().Get("room"); room != "" {
+			req.Rooms = []string{room}
+		}
 	case "session":
 		req.Session = r.URL.Query().Get("id")
 	default:
@@ -422,8 +443,29 @@ func (s *Server) handleSonos(set *settings, w http.ResponseWriter, r *http.Reque
 		s.handleSonosSession(ctx, set, w, r, cred, op, req)
 		return
 	}
-	group, ok, err := s.sonosGroup(ctx, set, req.Group)
+	if op == "play" {
+		s.sonosPlay(ctx, set, w, r, target, cred, req)
+		return
+	}
+	var group sonos.Group
+	var ok bool
+	var err error
+	if req.Group == "" && len(req.Rooms) > 0 {
+		var players []sonos.Player
+		var groups []sonos.Group
+		players, groups, err = s.sonosFindRooms(ctx, set, req.Rooms[:1])
+		if len(players) == 1 {
+			group, ok = groups[0], true
+		}
+	} else {
+		group, ok, err = s.sonosGroup(ctx, set, req.Group)
+	}
 	if err != nil {
+		var missing *sonosMissingRoom
+		if errors.As(err, &missing) {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
 		http.Error(w, "The speakers cannot be searched for: "+err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -432,9 +474,6 @@ func (s *Server) handleSonos(set *settings, w http.ResponseWriter, r *http.Reque
 		return
 	}
 	switch op {
-	case "play":
-		s.sonosPlay(ctx, set, w, r, target, cred, group, req)
-		return
 	case "ungroup":
 		s.sonosUngroup(ctx, set, w, r, cred, group)
 		return
@@ -475,6 +514,18 @@ func (s *Server) handleSonos(set *settings, w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// maySonos reports whether a credential may have the speakers play what is
+// at virtual: a bearer token that sets allowSonos and may read there, which
+// is how Home Assistant plays, or the session of an account that may read
+// there, as for Send. A token is sent by a program, never by a browser that
+// another site could make post, so it needs no session.
+func maySonos(cred credential, virtual string) bool {
+	if cred.method == "bearer" {
+		return cred.user != nil && cred.user.perms.Sonos && fetchGranted(cred.user, virtual, actRead)
+	}
+	return maySend(cred, virtual)
+}
+
 // playsFile reports whether uri, what a group plays, is the link to the file
 // at virtual.
 func playsFile(uri, virtual string) bool {
@@ -492,18 +543,78 @@ func (s *Server) sonosFailed(w http.ResponseWriter, group sonos.Group, op string
 	http.Error(w, group.Coordinator.Room+": "+err.Error(), http.StatusBadGateway)
 }
 
-// sonosPlay has a group play the file, along with the groups of the ids in
-// join, whose speakers join it first, and starts the session that plays the
+// sonosPlay has a group play the file, or the first file of the folder,
+// along with the groups of the ids in join, whose speakers join it first, or
+// else the rooms the request names; and starts the session that plays the
 // rest of the queue after it.
-func (s *Server) sonosPlay(ctx context.Context, set *settings, w http.ResponseWriter, r *http.Request, target vfs.Target, cred credential, group sonos.Group, req sonosRequest) {
+func (s *Server) sonosPlay(ctx context.Context, set *settings, w http.ResponseWriter, r *http.Request, target vfs.Target, cred credential, req sonosRequest) {
+	// what is to be played is checked before any speaker is told anything
+	info, err := logging.Stat(s.logFor(r), target.Path)
+	if err != nil || !info.Mode().IsRegular() && !info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	var queue []string
+	var index int
+	if info.IsDir() {
+		queue, err = s.sonosFolder(cred, target)
+		if err != nil {
+			http.Error(w, "The folder cannot be played: "+err.Error()+".", http.StatusInternalServerError)
+			return
+		}
+		if len(queue) == 0 {
+			http.Error(w, "The folder holds no audio file Sonos speakers play.", http.StatusUnsupportedMediaType)
+			return
+		}
+		if req.Index != nil {
+			if *req.Index < 0 || *req.Index >= len(queue) {
+				http.Error(w, "The folder holds no file at that index.", http.StatusBadRequest)
+				return
+			}
+			index = *req.Index
+		}
+		target = s.root.Resolve("/", strings.TrimSuffix(target.Virtual, "/")+"/"+queue[index])
+		if info, err = logging.Stat(s.logFor(r), target.Path); !target.Valid || err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+	} else {
+		if !sonosPlayable(path.Base(target.Virtual)) {
+			http.Error(w, "Sonos speakers do not play this kind of file.", http.StatusUnsupportedMediaType)
+			return
+		}
+		if queue, index, err = sonosQueue(cred, target.Virtual, req.Files); err != nil {
+			http.Error(w, "The queue cannot be played: "+err.Error()+".", http.StatusBadRequest)
+			return
+		}
+	}
+
 	// every group is looked up before any speaker is told anything, so a
 	// request naming one that is gone changes nothing
+	var group sonos.Group
 	var joining []sonos.Group
-	for _, id := range req.Join {
-		if id == group.ID || slices.ContainsFunc(joining, func(g sonos.Group) bool { return g.ID == id }) {
-			continue
+	var failed []string
+	if req.Group == "" && len(req.Rooms) > 0 {
+		var players []sonos.Player
+		var groups []sonos.Group
+		players, groups, err = s.sonosFindRooms(ctx, set, req.Rooms)
+		if err != nil {
+			var missing *sonosMissingRoom
+			if errors.As(err, &missing) {
+				http.Error(w, err.Error(), http.StatusNotFound)
+				return
+			}
+			http.Error(w, "The speakers cannot be searched for: "+err.Error(), http.StatusBadGateway)
+			return
 		}
-		g, ok, err := s.sonosGroup(ctx, set, id)
+		group, joining, failed, err = s.sonosRegroup(ctx, players, groups)
+		if err != nil {
+			s.sonosFailed(w, group, "play", err)
+			return
+		}
+	} else {
+		var ok bool
+		group, ok, err = s.sonosGroup(ctx, set, req.Group)
 		if err != nil {
 			http.Error(w, "The speakers cannot be searched for: "+err.Error(), http.StatusBadGateway)
 			return
@@ -512,25 +623,32 @@ func (s *Server) sonosPlay(ctx context.Context, set *settings, w http.ResponseWr
 			http.Error(w, "That speaker is not on the network any more.", http.StatusNotFound)
 			return
 		}
-		joining = append(joining, g)
-	}
-	info, err := logging.Stat(s.logFor(r), target.Path)
-	if err != nil || !info.Mode().IsRegular() {
-		http.NotFound(w, r)
-		return
-	}
-	if !sonosPlayable(path.Base(target.Virtual)) {
-		http.Error(w, "Sonos speakers do not play this kind of file.", http.StatusUnsupportedMediaType)
-		return
-	}
-	queue, index, err := sonosQueue(cred, target.Virtual, req.Files)
-	if err != nil {
-		http.Error(w, "The queue cannot be played: "+err.Error()+".", http.StatusBadRequest)
-		return
+		for _, id := range req.Join {
+			if id == group.ID || slices.ContainsFunc(joining, func(g sonos.Group) bool { return g.ID == id }) {
+				continue
+			}
+			g, ok, err := s.sonosGroup(ctx, set, id)
+			if err != nil {
+				http.Error(w, "The speakers cannot be searched for: "+err.Error(), http.StatusBadGateway)
+				return
+			}
+			if !ok {
+				http.Error(w, "That speaker is not on the network any more.", http.StatusNotFound)
+				return
+			}
+			joining = append(joining, g)
+		}
 	}
 	// a session that plays on any of the speakers ends: they play this now
 	s.sonosEnd("Something else plays on its speakers now.", append([]sonos.Group{group}, joining...)...)
-	group, failed := s.sonosJoin(ctx, group, joining)
+	group, joinFailed := s.sonosJoin(ctx, group, joining)
+	failed = append(failed, joinFailed...)
+	if req.Volume != nil {
+		if err := s.sonos.clientOf().SetGroupVolume(ctx, group.Coordinator.Host, *req.Volume); err != nil {
+			s.logFor(r).Warn("http sonos volume not set", "room", group.Coordinator.Room, "error", err)
+			failed = append(failed, "The volume could not be set: "+err.Error())
+		}
+	}
 	group, track, err := s.sonosStartTrack(ctx, set, group, target, info)
 	if err != nil {
 		if linkErr := (*sonosLinkError)(nil); errors.As(err, &linkErr) {
@@ -742,4 +860,141 @@ func (s *Server) sonosLink(set *settings, target vfs.Target, info os.FileInfo, s
 	expires := time.Now().Add(sonosLinkLifetime).Unix()
 	return base + (&url.URL{Path: target.Virtual}).EscapedPath() + "?" + sonosPlayParam + "=" +
 		sonosKey(s.shareSecret(set), target.Virtual, info, expires), nil
+}
+
+// sonosMissingRoom is a room a request names that no speaker found is in.
+type sonosMissingRoom struct{ room string }
+
+func (e *sonosMissingRoom) Error() string {
+	if e.room == "" {
+		return "The request names no room."
+	}
+	return "No speaker of the room " + strconv.Quote(e.room) + " is on the network."
+}
+
+// sonosFindRooms finds the speakers of the rooms, whatever their case, each
+// once, and the group each plays in now. It searches again when the groups
+// found a moment ago lack one.
+func (s *Server) sonosFindRooms(ctx context.Context, set *settings, rooms []string) ([]sonos.Player, []sonos.Group, error) {
+	var wanted []string
+	for _, room := range rooms {
+		room = strings.TrimSpace(room)
+		if room != "" && !slices.ContainsFunc(wanted, func(w string) bool { return strings.EqualFold(w, room) }) {
+			wanted = append(wanted, room)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil, nil, &sonosMissingRoom{}
+	}
+	var missing string
+	for _, fresh := range []bool{false, true} {
+		groups, err := s.sonosGroups(ctx, set, fresh)
+		if err != nil {
+			return nil, nil, err
+		}
+		players := make([]sonos.Player, 0, len(wanted))
+		in := make([]sonos.Group, 0, len(wanted))
+		missing = ""
+		for _, room := range wanted {
+			found := false
+			for _, g := range groups {
+				i := slices.IndexFunc(g.Members, func(m sonos.Player) bool { return strings.EqualFold(m.Room, room) })
+				if i >= 0 {
+					players, in, found = append(players, g.Members[i]), append(in, g), true
+					break
+				}
+			}
+			if !found {
+				missing = room
+				break
+			}
+		}
+		if missing == "" {
+			return players, in, nil
+		}
+	}
+	return nil, nil, &sonosMissingRoom{room: missing}
+}
+
+// sonosRegroup has the rooms of players play together and no other room
+// with them: the first leads, and leaves the group it plays in where it does
+// not lead that; the rooms of its group not named leave it. It answers the
+// group that plays and the speakers that are still to join it, which
+// sonosJoin has join, and the rooms that could not be told to leave, which
+// play along.
+func (s *Server) sonosRegroup(ctx context.Context, players []sonos.Player, groups []sonos.Group) (sonos.Group, []sonos.Group, []string, error) {
+	client := s.sonos.clientOf()
+	lead, its := players[0], groups[0]
+	named := func(uuid string) bool {
+		return slices.ContainsFunc(players, func(p sonos.Player) bool { return p.UUID == uuid })
+	}
+	leave := func(p sonos.Player) error {
+		ctx, cancel := context.WithTimeout(ctx, sonosJoinTime)
+		defer cancel()
+		return client.Leave(ctx, p.Host)
+	}
+	var group sonos.Group
+	var failed []string
+	changed := false
+	if its.Coordinator.UUID != lead.UUID {
+		if err := leave(lead); err != nil {
+			return sonos.Group{ID: lead.UUID, Coordinator: lead, Members: []sonos.Player{lead}}, nil, nil, err
+		}
+		group = sonos.Group{ID: lead.UUID, Coordinator: lead, Members: []sonos.Player{lead}}
+		changed = true
+	} else {
+		group = sonos.Group{ID: its.ID, Coordinator: its.Coordinator}
+		for _, m := range its.Members {
+			if m.UUID == lead.UUID || named(m.UUID) {
+				group.Members = append(group.Members, m)
+				continue
+			}
+			if err := leave(m); err != nil {
+				s.log.Warn("http sonos speaker did not leave its group", "room", m.Room, "error", err)
+				failed = append(failed, m.Room+" plays along, it could not be ungrouped: "+err.Error())
+				group.Members = append(group.Members, m)
+				continue
+			}
+			changed = true
+		}
+	}
+	if changed {
+		// which groups the speakers that left make only they know
+		s.sonos.forget()
+	}
+	var joining []sonos.Group
+	for _, p := range players[1:] {
+		if !groupHas(group, p.UUID) {
+			joining = append(joining, sonos.Group{ID: p.UUID, Coordinator: p, Members: []sonos.Player{p}})
+		}
+	}
+	return group, joining, failed, nil
+}
+
+// sonosFolder is the queue of a folder: its audio files that speakers play
+// and the credential may have played, by name, as the listing shows them,
+// at most maxSonosFiles of them. Hidden files, which are the resource forks
+// macOS leaves beside the files it copies as often as not, are left out.
+func (s *Server) sonosFolder(cred credential, target vfs.Target) ([]string, error) {
+	entries, err := os.ReadDir(target.Path)
+	if err != nil {
+		return nil, err
+	}
+	folder := strings.TrimSuffix(target.Virtual, "/") + "/"
+	var queue []string
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || strings.HasPrefix(name, ".") || !sonosPlayable(name) ||
+			!fetchGranted(cred.user, folder+name, actRead) {
+			continue
+		}
+		queue = append(queue, name)
+	}
+	slices.SortFunc(queue, func(a, b string) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+	})
+	if len(queue) > maxSonosFiles {
+		queue = queue[:maxSonosFiles]
+	}
+	return queue, nil
 }

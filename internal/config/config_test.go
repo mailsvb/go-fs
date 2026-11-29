@@ -882,8 +882,11 @@ func TestTokens(t *testing.T) {
 	token := Token{Name: "ci", Hash: hash, AllowUserFileRetrieve: &yes,
 		Expires: "2030-01-02T03:04:05Z", Paths: []string{"^/.*"}}
 	perms := token.Permissions()
-	if !perms.FileRetrieve || perms.FileCreate || perms.FileDelete {
+	if !perms.FileRetrieve || perms.FileCreate || perms.FileDelete || perms.Sonos {
 		t.Errorf("permissions %+v", perms)
+	}
+	if sonos := (Token{AllowSonos: &yes}).Permissions(); !sonos.Sonos {
+		t.Errorf("allowSonos is not taken: %+v", sonos)
 	}
 	if at, ok := token.ExpiresAt(); !ok || at.Year() != 2030 {
 		t.Errorf("expires %v %v", at, ok)

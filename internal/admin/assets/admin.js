@@ -1185,7 +1185,8 @@ function repositoryView(record, view) {
     let text;
     if (record.type === "jellyfin" || record.type === "subsonic") {
       text = status.built
-        ? count(status.packages, "track", "tracks") + " on " + count(status.albums || 0, "album", "albums")
+        ? count(status.packages - (status.stations || 0), "track", "tracks") + " on " + count(status.albums || 0, "album", "albums")
+          + (status.stations ? ", " + count(status.stations, "radio station", "radio stations") : "")
           + ", library built " + when(status.built) + "."
         : "The library is not built yet.";
     } else {
@@ -1427,6 +1428,7 @@ const repositoryDialog = (() => {
           title: type === "fdroid" || music ? field("title").value.trim() : "",
           description: type === "fdroid" ? field("description").value.trim() : "",
           icon: type === "fdroid" ? field("icon").value.trim() : "",
+          radio: music && field("radio").checked,
         },
       });
       working(false);
@@ -1469,6 +1471,7 @@ const repositoryDialog = (() => {
     field("title").value = from.title || "";
     field("description").value = from.description || "";
     field("icon").value = from.icon || "";
+    field("radio").checked = !!from.radio;
     showType();
     tell("");
     working(false);

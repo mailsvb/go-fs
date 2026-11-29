@@ -417,7 +417,7 @@ data connection owes nothing on the control one.
 | `http.services.files` | `true` | the http server serves the folder it is given; switched off it keeps the registry, the admin interface and the Disks page, and serves none of the files, by no way in; the Trash page goes with the files |
 | `http.services.enableS3` | `true` | the S3 API is there wherever the HTTP server is, and serves only the accounts that set `s3` |
 | `http.services.jellyfinDiscovery` | `false` | answering broadcasts opens a UDP port on every interface, so being found on the network is switched on deliberately |
-| `http.services.sonos` | `false` | playing on a speaker hands it a link that fetches the file without an account, and searches the network by multicast, or else tries port 1400 on its addresses, so it is switched on deliberately |
+| `http.services.sonos` | `false` | playing on a speaker hands it a link that fetches the file without an account, and searches the network by multicast, or else tries port 1400 on its addresses, so it is switched on deliberately; a token plays only with `allowSonos` |
 | `http.services.webdav` | `false` | a WebDAV client deletes folders recursively and moves across them, so mounting the folder as a drive is switched on deliberately |
 | `users[].allowUser*` | `false` | an account is granted only the rights its table lists |
 | `http.main.enabled` | `true` | the one server that is on, so the admin interface can be reached to set up the rest |
