@@ -110,21 +110,26 @@ func PlanAlbum(srcs []Source) (Album, error) {
 // analyses measures files on as many cores as the process may use, in the
 // order of the files. The error is that of the first file in that order that
 // failed: once one failed, no file after it is started, and every file before
-// it was measured already.
+// it is still measured.
 func analyses(srcs []Source) ([]mp3gain.Result, error) {
 	results := make([]mp3gain.Result, len(srcs))
 	errs := make([]error, len(srcs))
-	var failed atomic.Bool
+	// first is the lowest index of a file that failed: a file after it is
+	// left out, and one before it is still measured, so that its error,
+	// which comes first, is not lost to that of a file after it
+	var first atomic.Int64
+	first.Store(math.MaxInt64)
 	work := make(chan int)
 	var wg sync.WaitGroup
 	for range min(runtime.GOMAXPROCS(0), len(srcs)) {
 		wg.Go(func() {
 			for i := range work {
-				if failed.Load() {
+				if int64(i) > first.Load() {
 					continue
 				}
 				if results[i], errs[i] = analysis(srcs[i]); errs[i] != nil {
-					failed.Store(true)
+					for at := first.Load(); int64(i) < at && !first.CompareAndSwap(at, int64(i)); at = first.Load() {
+					}
 				}
 			}
 		})
