@@ -196,6 +196,16 @@ func TestHomeAssistantPlaysAStation(t *testing.T) {
 	if art := view.Groups[0].Art; art == nil || art.Kind != "logo" || art.Source != "radio" || art.ID != "1LIVE.m3u" || art.V == 0 {
 		t.Errorf("the art of the station %+v: %s", art, body)
 	}
+	// and still once go-fs forgot it played it, as after a restart: the
+	// stream the group plays names the station
+	server.sonos.mu.Lock()
+	clear(server.sonos.stations)
+	server.sonos.mu.Unlock()
+	_, body = haAsk(t, server, plain, http.MethodGet, "speakers", nil)
+	view = haDecode[struct{ Groups []haGroupJSON }](t, body)
+	if art := view.Groups[0].Art; art == nil || art.Kind != "logo" || art.Source != "radio" || art.ID != "1LIVE.m3u" {
+		t.Errorf("the art of the station played before %+v: %s", art, body)
+	}
 	for name, asked := range map[string]haBody{
 		"a station that is not there":   {Rooms: []string{"Kitchen"}, Source: "radio", Station: "gone.m3u"},
 		"a repository that is not open": {Rooms: []string{"Kitchen"}, Source: "hidden", Station: "1LIVE.m3u"},

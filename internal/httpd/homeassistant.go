@@ -670,13 +670,40 @@ func (s *Server) haArt(set *settings, g sonos.Group, st sonos.State, ss *sonosSe
 	s.sonos.mu.Lock()
 	played, ok := s.sonos.stations[g.Coordinator.UUID]
 	s.sonos.mu.Unlock()
-	if !ok || played.uri != st.URI || played.entry.Logo == "" {
-		return nil
+	if ok && played.uri == st.URI && played.entry.Logo != "" &&
+		slices.ContainsFunc(haSources(set), func(src config.MediaSource) bool { return src.Name == played.source }) {
+		return &haArtJSON{Kind: "logo", Source: played.source, ID: played.entry.File, V: played.entry.ModTime.UnixMilli()}
 	}
-	if !slices.ContainsFunc(haSources(set), func(src config.MediaSource) bool { return src.Name == played.source }) {
-		return nil
+	return s.haStationArt(set, st)
+}
+
+// haStationArt is the logo of the station of a radio repository a group
+// plays, found by its stream, or else by the title the speaker gives, as
+// for a station played before go-fs started, or by the Sonos app.
+func (s *Server) haStationArt(set *settings, st sonos.State) *haArtJSON {
+	var byTitle *haArtJSON
+	for _, src := range haSources(set) {
+		if src.Type != config.RepositoryTypeRadio {
+			continue
+		}
+		stations, _, err := radio.List(s.onDisk(src))
+		if err != nil {
+			continue
+		}
+		for _, e := range stations {
+			if e.Logo == "" {
+				continue
+			}
+			art := &haArtJSON{Kind: "logo", Source: src.Name, ID: e.File, V: e.ModTime.UnixMilli()}
+			if sonos.StreamURI(e.URL) == st.URI {
+				return art
+			}
+			if byTitle == nil && st.Title != "" && strings.EqualFold(st.Title, e.Display()) {
+				byTitle = art
+			}
+		}
 	}
-	return &haArtJSON{Kind: "logo", Source: played.source, ID: played.entry.File, V: played.entry.ModTime.UnixMilli()}
+	return byTitle
 }
 
 // speakers answers every group of speakers with what it does, and every

@@ -15,21 +15,23 @@
 // default_speaker and ignore_speakers name rooms, a list or one name, and
 // take * for any characters and ? for one, whatever their case.
 //
-// Speakers controls one group of Sonos speakers, picked above it where
-// there are several: what it plays, with the logo or the cover, play and
-// pause, the previous and the next file of a queue go-fs plays, and a volume
-// that sets every room of the group to the same. Below it are all rooms, each
+// Speakers controls one group of Sonos speakers, switched with the arrows
+// beside the cover, or by a swipe across it, where there are several: what
+// it plays, with the logo or the cover, play and pause, the previous and the
+// next file of a queue go-fs plays, and a volume that sets every room of the
+// group to the same. Below it are all rooms, each
 // with its own volume and mute; ticking one has it join the group, and
 // unticking it has it leave. Each radio, jellyfin and subsonic
 // repository that sets homeAssistant has a tab of its own: a station, a
 // track, an album or an artist chosen plays on the rooms chosen at the top,
-// grouped for it.
+// grouped for it. The card is as high on every tab as Speakers is, and
+// what a repository holds scrolls within that height.
 //
 // The token is part of the configuration of the dashboard, so whoever may
 // edit the dashboard sees it. Give the card a token of its own that sets
 // allowHomeAssistant and nothing else.
 
-const CARD_VERSION = "2";
+const CARD_VERSION = "3";
 
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -84,6 +86,8 @@ const ICONS = {
   "volume-up": "M3 9h4l5-5v16l-5-5H3V9m11 2h3V8h2v3h3v2h-3v3h-2v-3h-3v-2z",
   ticked: "M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2m-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z",
   unticked: "M12 20a8 8 0 1 1 0-16 8 8 0 0 1 0 16m0-18a10 10 0 1 0 0 20 10 10 0 0 0 0-20z",
+  "chevron-left": "M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z",
+  "chevron-right": "M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z",
   search: "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
 };
 
@@ -117,10 +121,24 @@ button.text.on { border-color: var(--primary-color); color: var(--primary-color)
 .art { flex: none; width: 56px; height: 56px; border-radius: 8px; object-fit: cover; display: flex; align-items: center;
   justify-content: center; background: var(--secondary-background-color); color: var(--secondary-text-color); }
 .art svg { width: 28px; height: 28px; fill: currentColor; }
-.chips { margin-bottom: 12px; }
-.chips button .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-left: 6px; vertical-align: middle;
-  background: currentColor; }
-.hero { display: flex; justify-content: center; margin: 4px 0 12px; }
+.stage-area { position: relative; min-height: 360px; }
+.speakers-panel.hidden { visibility: hidden; }
+.browse-panel { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.browse-panel > .fixed { flex: none; }
+.scroller { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.stage { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+button.icon.nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 64px;
+  border-radius: 12px; color: var(--secondary-text-color); background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
+button.icon.nav:hover { color: var(--primary-text-color); background: color-mix(in srgb, var(--primary-text-color) 12%, transparent); }
+button.icon.nav svg { width: 36px; height: 36px; }
+button.icon.nav.prev { left: 0; }
+button.icon.nav.next { right: 0; }
+.dots { display: flex; justify-content: center; gap: 6px; margin-top: 8px; }
+.dots span { width: 6px; height: 6px; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--secondary-text-color); }
+.dots span.plays { border-color: var(--primary-color); }
+.dots span.on { background: var(--secondary-text-color); }
+.dots span.on.plays { background: var(--primary-color); }
+.hero { position: relative; display: flex; justify-content: center; margin: 4px 0 12px; }
 .hero img, .hero .icon-art { width: min(200px, 60%); aspect-ratio: 1; object-fit: contain; border-radius: 12px; }
 .hero .icon-art { display: flex; align-items: center; justify-content: center; background: var(--secondary-background-color);
   color: var(--secondary-text-color); }
@@ -134,6 +152,7 @@ button.text.on { border-color: var(--primary-color); color: var(--primary-color)
 button.icon.play { width: 56px; height: 56px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
 button.icon.play:hover { background: color-mix(in srgb, var(--primary-color) 85%, #000); }
 button.icon.play svg { width: 30px; height: 30px; }
+.progress.none, .times.none { visibility: hidden; }
 .progress { height: 4px; border-radius: 2px; background: var(--divider-color); margin: 8px 0 0; overflow: hidden; }
 .progress div { height: 100%; background: var(--primary-color); }
 .times { display: flex; justify-content: space-between; color: var(--secondary-text-color); font-size: 0.75em; }
@@ -326,7 +345,10 @@ class GofsCard extends HTMLElement {
         this._images.set(op, URL.createObjectURL(blob));
         this._render();
       }
-    }, () => {});
+    }, () => {
+      // asked for again as the card is drawn next
+      this._images.delete(op);
+    });
     return null;
   }
 
@@ -490,10 +512,20 @@ class GofsCard extends HTMLElement {
     if (!this._config) {
       return;
     }
+    // where the card was scrolled to is kept while it shows the same place,
+    // as it is drawn again for an image that arrived or a poll
+    const place = this._view + "\u0000" + this._place() + "\u0000" + this._query;
+    const same = place === this._drawn;
     const picks = this.shadowRoot.querySelector(".picks");
-    const scrolled = picks ? picks.scrollLeft : 0;
+    const scroller = this.shadowRoot.querySelector(".scroller");
+    const left = same && picks ? picks.scrollLeft : 0;
+    const top = same && scroller ? scroller.scrollTop : 0;
+    this._drawn = place;
     const title = this._config.title || "go-fs";
     const tabs = [{ id: "speakers", title: "Speakers" }, ...this._sources];
+    const browsing = !!this._source();
+    // Speakers is always drawn, and hidden on the tab of a repository, so the
+    // card is as high on every tab: a repository scrolls within that height
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <ha-card>
@@ -505,13 +537,20 @@ class GofsCard extends HTMLElement {
         </div>
         <div class="body">
           ${this._problem ? `<p class="problem">${esc(this._problem)}</p>` : ""}
-          ${this._source() ? this._browseHTML() : this._speakersHTML()}
+          <div class="stage-area">
+            <div class="speakers-panel ${browsing ? "hidden" : ""}" ${browsing ? "inert" : ""}>${this._speakersHTML()}</div>
+            ${browsing ? `<div class="browse-panel">${this._browseHTML()}</div>` : ""}
+          </div>
           <div class="toast">${esc(this._toast)}</div>
         </div>
       </ha-card>`;
     const again = this.shadowRoot.querySelector(".picks");
-    if (again && scrolled) {
-      again.scrollLeft = scrolled;
+    if (again && left) {
+      again.scrollLeft = left;
+    }
+    const scrollerAgain = this.shadowRoot.querySelector(".scroller");
+    if (scrollerAgain && top) {
+      scrollerAgain.scrollTop = top;
     }
     this._wire();
   }
@@ -552,14 +591,25 @@ class GofsCard extends HTMLElement {
       return `<p class="empty">go-fs has found no Sonos speaker yet.</p>`;
     }
     const g = this._activeGroup();
-    const chips = groups.length > 1 ? `<div class="picks chips" role="group" aria-label="Group">
-      ${groups.map((o) => `<button class="text ${o.id === g.id ? "on" : ""}" data-chip="${esc(o.id)}" aria-pressed="${o.id === g.id}">
-        ${esc(this._groupName(o))}${playing(o) ? `<span class="dot" title="Plays"></span>` : ""}</button>`).join("")}
-    </div>` : "";
-    return chips + this._mainHTML(g) + this._membersHTML(g);
+    return this._mainHTML(g, groups) + this._membersHTML(g);
   }
 
-  _mainHTML(g) {
+  // switchGroup has Speakers control the group step after the one it does,
+  // round the groups shown.
+  _switchGroup(step) {
+    const groups = this._shownGroups();
+    if (groups.length < 2) {
+      return;
+    }
+    const at = Math.max(0, groups.findIndex((o) => o.id === this._active));
+    const g = groups[(at + step + groups.length) % groups.length];
+    this._active = g.id;
+    this._activeRoom = this._rooms(g)[0].uuid;
+    this._toast = "";
+    this._render();
+  }
+
+  _mainHTML(g, groups) {
     const st = g.state || {};
     const session = g.session && (g.session.state === "playing" || g.session.state === "paused") ? g.session : null;
     const plays = playing(g);
@@ -572,17 +622,27 @@ class GofsCard extends HTMLElement {
     const center = plays ? (g.station ? "stop" : "pause") : "resume";
     const volume = this._loudest(g);
     const name = this._groupName(g);
+    const several = groups.length > 1;
+    // the place of the bar of progress is kept while nothing has one, so
+    // Speakers is as high whatever plays
+    const timed = st.duration > 0;
     return `
       <div class="main" data-group="${esc(g.id)}">
-        <div class="hero">${art ? `<img src="${art}" alt="">` : `<div class="icon-art">${icon(g.station ? "radio" : "speaker")}</div>`}</div>
-        <div class="what">
-          <div class="name">${esc(name)}</div>
-          <div class="title">${esc(title) || "&nbsp;"}</div>
-          ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
+        <div class="stage">
+          <div class="hero">${art ? `<img src="${art}" alt="" draggable="false">` : `<div class="icon-art">${icon(g.station ? "radio" : "speaker")}</div>`}
+            ${several ? `<button class="icon nav prev" data-nav="-1" title="Previous group">${icon("chevron-left")}</button>
+              <button class="icon nav next" data-nav="1" title="Next group">${icon("chevron-right")}</button>` : ""}</div>
+          <div class="what">
+            <div class="name">${esc(name)}</div>
+            <div class="title">${esc(title) || "&nbsp;"}</div>
+            <div class="sub">${esc(sub) || "&nbsp;"}</div>
+          </div>
+          ${several ? `<div class="dots" aria-hidden="true">${groups.map((o) =>
+            `<span class="${o.id === g.id ? "on" : ""} ${playing(o) ? "plays" : ""}" title="${esc(this._groupName(o))}"></span>`).join("")}</div>` : ""}
         </div>
         ${g.error ? `<p class="problem">${esc(g.error)}</p>` : ""}
-        ${st.duration > 0 ? `<div class="progress"><div style="width:${progress}%"></div></div>
-          <div class="times"><span>${clock(st.position)}</span><span>${clock(st.duration)}</span></div>` : ""}
+        <div class="progress ${timed ? "" : "none"}"><div style="width:${progress}%"></div></div>
+        <div class="times ${timed ? "" : "none"}"><span>${timed ? clock(st.position) : "&nbsp;"}</span><span>${timed ? clock(st.duration) : ""}</span></div>
         <div class="controls">
           <button class="icon" data-do="volume-down" title="Quieter">${icon("volume-down")}</button>
           <button class="icon" data-do="previous" title="Previous" ${session && session.index > 0 ? "" : "disabled"}>${icon("previous")}</button>
@@ -678,7 +738,8 @@ class GofsCard extends HTMLElement {
     } else {
       content = b.source.type === "radio" ? this._stationsHTML(b.source, this._items.stations) : this._libraryHTML();
     }
-    return this._targetHTML() + search + content;
+    // where to play and the search stay, what is browsed scrolls below them
+    return `<div class="fixed">${this._targetHTML()}${search}</div><div class="scroller">${content}</div>`;
   }
 
   _stationsHTML(source, stations) {
@@ -884,15 +945,41 @@ class GofsCard extends HTMLElement {
       this._render();
       this._act("refresh", {}, "");
     });
-    root.querySelectorAll("[data-chip]").forEach((chip) => chip.addEventListener("click", () => {
-      const g = this._groups.find((o) => o.id === chip.dataset.chip);
-      if (g) {
-        this._active = g.id;
-        this._activeRoom = this._rooms(g)[0].uuid;
-        this._toast = "";
-        this._render();
-      }
+    root.querySelectorAll("[data-nav]").forEach((button) => button.addEventListener("click", () => {
+      this._switchGroup(Number(button.dataset.nav));
     }));
+    // a swipe across the cover and what plays switches the group, to the
+    // next one leftwards; one that starts on a button is a press of it
+    const stage = root.querySelector(".speakers-panel:not(.hidden) .stage");
+    if (stage && this._shownGroups().length > 1) {
+      // the pointer is held by the stage, and the card not drawn again by a
+      // poll, until it is lifted
+      let from = null;
+      stage.addEventListener("pointerdown", (e) => {
+        if (e.button > 0 || e.target.closest("button")) {
+          return;
+        }
+        from = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        this._busy = true;
+        stage.setPointerCapture(e.pointerId);
+      });
+      stage.addEventListener("pointercancel", () => {
+        from = null;
+        this._busy = false;
+      });
+      stage.addEventListener("pointerup", (e) => {
+        if (!from || from.id !== e.pointerId) {
+          return;
+        }
+        const dx = e.clientX - from.x;
+        const dy = e.clientY - from.y;
+        from = null;
+        this._busy = false;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+          this._switchGroup(dx < 0 ? 1 : -1);
+        }
+      });
+    }
 
     const main = root.querySelector(".main[data-group]");
     if (main) {
