@@ -7,7 +7,12 @@ dashboards, the **go-fs card**. It plays the internet radio stations of a
 [subsonic](REPOSITORIES.md#opensubsonic-music-library) repository on Sonos
 speakers, and controls every speaker go-fs finds.
 
-The card has a tab for the speakers and one for each repository:
+The card has a tab for the speakers and one for each repository. The line
+at the top shows what plays, and in which rooms: on the group shown under
+Speakers if it plays, or else on the first group that does. While nothing
+plays it shows the `title`, **Music** by default. The card speaks German
+(**Lautsprecher**, **Wiedergabe auf**, **Musik**) where Home Assistant
+does, and English otherwise; `language: de` or `en` sets it.
 
 - **Speakers:** one group of speakers at a time: at first the one that
   plays, or else the one of `default_speaker`. Where there are several,
@@ -25,14 +30,17 @@ The card has a tab for the speakers and one for each repository:
   leads the group is orange.
 
   The volume of the group shows the loudest of its rooms. Moving it, or
-  volume − and +, sets every room of the group to that volume. Moving the
+  volume − and +, sets every room of the group to that volume; − and + go
+  to the next even volume, so 11 goes to 10 or 12, and 12 to 10 or 14. Moving the
   volume of one room changes that room alone, so rooms keep volumes of
   their own until the volume of the group moves again.
 - **A tab for each repository that sets `homeAssistant`**, named by its
   title. A radio repository shows its stations with their logos, and a music
   library its artists, their albums and the albums' tracks, with their
-  covers, each shown whole in its tile. Without such a repository the card
-  shows Speakers alone.
+  covers, each shown whole in its tile. The button beside the refresh
+  button at the top shows them as a list instead, or as tiles again; the
+  browser keeps that choice. Without such a repository the card shows
+  Speakers alone.
 
   The card is as high on every tab as Speakers is; the stations, artists,
   albums and tracks of a repository scroll within that height.
@@ -55,7 +63,9 @@ it, and a new go-fs brings a new card with it.
 
 1. **Sonos on:** `http.services.sonos = true`. go-fs then searches the network
    for speakers in the background, at the start and every
-   `http.services.sonosDiscoveryInterval` seconds (60), and the card controls
+   `http.services.sonosDiscoveryInterval` seconds (600, ten minutes; the
+   refresh button of the card searches at once, and the next search in the
+   background comes a whole interval after it), and the card controls
    the speakers it found. See [Playing on Sonos](BROWSER.md#playing-on-sonos)
    for how it finds them, and the address the speakers fetch files from.
 2. **Repositories that set `homeAssistant`:** a radio, jellyfin or subsonic
@@ -115,7 +125,8 @@ it, and a new go-fs brings a new card with it.
    type: custom:gofs-card
    url: https://files.example.com
    token: gofs_…
-   title: Musik          # optional
+   title: Musik          # optional: shown while nothing plays; Music or Musik by default
+   language: de          # optional: de or en; else the language of Home Assistant
    view: speakers        # optional: speakers, or the name or title of a repository
    search: false         # optional: a search box on the tab of a repository
    default_speaker: Küche          # optional: the rooms picked while nothing plays

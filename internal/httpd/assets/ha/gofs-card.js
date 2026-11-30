@@ -6,7 +6,8 @@
 //   type: custom:gofs-card
 //   url: https://files.example.com     # where go-fs is, as the browser reaches it
 //   token: gofs_...                    # a token that sets allowHomeAssistant
-//   title: Music                       # optional
+//   title: Music                       # optional, shown while nothing plays; Music or Musik
+//   language: de                       # optional, de or en; else the language of Home Assistant
 //   view: speakers                     # optional, speakers or the name of a repository
 //   search: false                      # optional, a search box on the tab of a repository
 //   default_speaker: Küche             # optional, the rooms to play on while nothing plays
@@ -24,14 +25,74 @@
 // unticking it has it leave. Each radio, jellyfin and subsonic
 // repository that sets homeAssistant has a tab of its own: a station, a
 // track, an album or an artist chosen plays on the rooms chosen at the top,
-// grouped for it. The card is as high on every tab as Speakers is, and
-// what a repository holds scrolls within that height.
+// grouped for it, shown as tiles or as a list. The card is as high on every
+// tab as Speakers is, and what a repository holds scrolls within that
+// height. The line at the top shows what plays, and the title while nothing
+// does. The card speaks German where Home Assistant does, English otherwise.
 //
 // The token is part of the configuration of the dashboard, so whoever may
 // edit the dashboard sees it. Give the card a token of its own that sets
 // allowHomeAssistant and nothing else.
 
-const CARD_VERSION = "3";
+const CARD_VERSION = "4";
+
+// STRINGS are the words of the card, in English and German; {0} and {1}
+// stand for what is filled in.
+const STRINGS = {
+  en: {
+    speakers: "Speakers", music: "Music", playOn: "Play on", refresh: "Search for speakers again",
+    searching: "Searching for speakers…", listView: "List view", tileView: "Tile view",
+    noSpeaker: "go-fs has found no Sonos speaker yet.", sonosOff: "Sonos is switched off in go-fs: set http.services.sonos.",
+    unreachable: "go-fs cannot be reached at {0}: {1}", refused: "go-fs refuses the token: {0}", notValid: "it is not valid",
+    answered: "go-fs answered {0}", stopped: "Stopped", nOfM: "{0} of {1}", quieter: "Quieter", louder: "Louder",
+    previous: "Previous", next: "Next", play: "Play", pause: "Pause", stop: "Stop",
+    previousGroup: "Previous group", nextGroup: "Next group", groupVolume: "Volume of every room of {0}",
+    volumeOf: "Volume of {0}", mute: "Mute {0}", unmute: "Unmute {0}", alone: "Let {0} play on its own", along: "Let {0} play along",
+    pickSpeaker: "Pick a speaker to play on.", noSpeakerToPlay: "go-fs has found no speaker to play on.", playingOn: "Playing on {0}.",
+    search: "Search {0}", loading: "Loading…", searchingFor: "Searching…", nothingFound: "Nothing found.", noTracks: "No tracks.",
+    noStations: "There are no stations yet: add them on the Radio page of go-fs.", noLibrary: "The library has no tracks yet.",
+    notPlayable: "Sonos speakers do not play this kind of file", back: "Back", playAlbum: "Play album", playAll: "Play all",
+    album: "{0} album", albums: "{0} albums", stations: "Stations", artists: "Artists", albumsHeading: "Albums", tracks: "Tracks",
+    plays: "Plays",
+    edUrl: "Address of go-fs", edToken: "Token that sets allowHomeAssistant", edTitle: "Title, shown while nothing plays",
+    edLanguage: "Language", edAuto: "As Home Assistant", edOpens: "Opens on", edFirst: "The first repository",
+    edDefault: "Default speaker", edDefaultHelp: "Played on while nothing plays. * stands for any characters, ? for one.",
+    edIgnore: "Ignore speakers", edIgnoreHelp: "Rooms the card leaves out, apart by commas. * and ? as above.",
+    edSearch: "Show a search box on the tab of a repository",
+  },
+  de: {
+    speakers: "Lautsprecher", music: "Musik", playOn: "Wiedergabe auf", refresh: "Erneut nach Lautsprechern suchen",
+    searching: "Suche nach Lautsprechern…", listView: "Listenansicht", tileView: "Kachelansicht",
+    noSpeaker: "go-fs hat noch keinen Sonos-Lautsprecher gefunden.", sonosOff: "Sonos ist in go-fs ausgeschaltet: setze http.services.sonos.",
+    unreachable: "go-fs ist unter {0} nicht erreichbar: {1}", refused: "go-fs lehnt das Token ab: {0}", notValid: "es ist ungültig",
+    answered: "go-fs antwortete {0}", stopped: "Gestoppt", nOfM: "{0} von {1}", quieter: "Leiser", louder: "Lauter",
+    previous: "Zurück", next: "Weiter", play: "Wiedergabe", pause: "Pause", stop: "Stopp",
+    previousGroup: "Vorherige Gruppe", nextGroup: "Nächste Gruppe", groupVolume: "Lautstärke aller Räume von {0}",
+    volumeOf: "Lautstärke von {0}", mute: "{0} stummschalten", unmute: "Ton von {0} an", alone: "{0} allein spielen lassen", along: "{0} mitspielen lassen",
+    pickSpeaker: "Wähle einen Lautsprecher für die Wiedergabe.", noSpeakerToPlay: "go-fs hat keinen Lautsprecher für die Wiedergabe gefunden.",
+    playingOn: "Wiedergabe auf {0}.",
+    search: "{0} durchsuchen", loading: "Lädt…", searchingFor: "Sucht…", nothingFound: "Nichts gefunden.", noTracks: "Keine Titel.",
+    noStations: "Noch keine Sender: füge sie auf der Radio-Seite von go-fs hinzu.", noLibrary: "Die Bibliothek hat noch keine Titel.",
+    notPlayable: "Sonos-Lautsprecher spielen diese Art Datei nicht ab", back: "Zurück", playAlbum: "Album abspielen", playAll: "Alle abspielen",
+    album: "{0} Album", albums: "{0} Alben", stations: "Sender", artists: "Interpreten", albumsHeading: "Alben", tracks: "Titel",
+    plays: "Spielt",
+    edUrl: "Adresse von go-fs", edToken: "Token, das allowHomeAssistant setzt", edTitle: "Titel, gezeigt solange nichts spielt",
+    edLanguage: "Sprache", edAuto: "Wie Home Assistant", edOpens: "Öffnet mit", edFirst: "Das erste Repository",
+    edDefault: "Standard-Lautsprecher", edDefaultHelp: "Spielt, solange nichts spielt. * steht für beliebige Zeichen, ? für eines.",
+    edIgnore: "Lautsprecher ignorieren", edIgnoreHelp: "Räume, die die Karte auslässt, durch Kommas getrennt. * und ? wie oben.",
+    edSearch: "Suchfeld auf dem Tab eines Repositorys zeigen",
+  },
+};
+
+// language is de or en: the one of the configuration, or else the one Home
+// Assistant shows.
+const language = (config, hass) => {
+  const want = String((config && config.language) || (hass && ((hass.locale && hass.locale.language) || hass.language)) || "en");
+  return want.toLowerCase().startsWith("de") ? "de" : "en";
+};
+
+const translate = (lang, key, ...args) =>
+  String((STRINGS[lang] || STRINGS.en)[key] ?? STRINGS.en[key] ?? key).replace(/\{(\d)\}/g, (_, i) => args[Number(i)] ?? "");
 
 const esc = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -61,6 +122,10 @@ const matcher = (value) => {
   return (room) => patterns.some((pattern) => pattern.test(room));
 };
 
+// stepVolume is the next even volume up or down from volume: 11 goes to 10
+// or 12, 12 to 10 or 14.
+const stepVolume = (volume, up) => volume % 2 ? volume + (up ? 1 : -1) : volume + (up ? 2 : -2);
+
 const playing = (g) => {
   const transport = g.state && g.state.transport;
   return transport === "PLAYING" || transport === "TRANSITIONING";
@@ -88,6 +153,8 @@ const ICONS = {
   unticked: "M12 20a8 8 0 1 1 0-16 8 8 0 0 1 0 16m0-18a10 10 0 1 0 0 20 10 10 0 0 0 0-20z",
   "chevron-left": "M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z",
   "chevron-right": "M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z",
+  "view-list": "M3 14h4v-4H3v4zm0 5h4v-4H3v4zM3 9h4V5H3v4zm5 5h13v-4H8v4zm0 5h13v-4H8v4zM8 5v4h13V5H8z",
+  "view-grid": "M3 11h8V3H3v8zm0 10h8v-8H3v8zm10 0h8v-8h-8v8zm0-18v8h8V3h-8z",
   search: "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
 };
 
@@ -97,23 +164,27 @@ const STYLE = `
 :host { display: block; }
 ha-card { overflow: hidden; }
 .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; }
-.head h1 { flex: 1; margin: 0; font-size: 1.2em; font-weight: 500; color: var(--primary-text-color); }
-.tabs { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid var(--divider-color); overflow-x: auto; scrollbar-width: thin; }
-.tabs button { flex: none; white-space: nowrap; background: none; border: none; border-bottom: 2px solid transparent; padding: 8px 12px; cursor: pointer;
-  color: var(--secondary-text-color); font: inherit; font-weight: 500; }
-.tabs button.on { color: var(--primary-color); border-bottom-color: var(--primary-color); }
+.head h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.2em; font-weight: 500; color: var(--primary-text-color);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.head h1 .where { margin-left: 8px; font-size: 0.75em; font-weight: 400; color: var(--secondary-text-color); }
+.tabs { display: flex; gap: 8px; padding: 10px 16px 12px; border-bottom: 1px solid var(--divider-color); overflow-x: auto; scrollbar-width: thin; }
+.tabs button { flex: none; white-space: nowrap; background: none; border: 1px solid var(--divider-color); border-radius: 20px;
+  padding: 8px 18px; min-height: 40px; cursor: pointer; color: var(--secondary-text-color); font: inherit; font-weight: 500; }
+.tabs button:hover { border-color: var(--primary-color); }
+.tabs button.on { color: var(--primary-color); border-color: var(--primary-color);
+  background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
 .body { padding: 12px 16px 16px; }
 .problem { margin: 0 0 12px; padding: 8px 12px; border-radius: 6px; color: var(--error-color, #db4437);
   background: color-mix(in srgb, var(--error-color, #db4437) 12%, transparent); }
 .empty { color: var(--secondary-text-color); margin: 8px 0; }
-button.icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0;
+button.icon { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0;
   border: none; border-radius: 50%; background: none; color: var(--primary-text-color); cursor: pointer; }
 button.icon:hover { background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
 button.icon:disabled { opacity: 0.35; cursor: default; background: none; }
 button.icon.big { width: 44px; height: 44px; color: var(--primary-color); }
-button.icon svg { width: 22px; height: 22px; fill: currentColor; }
+button.icon svg { width: 26px; height: 26px; fill: currentColor; }
 button.icon.big svg { width: 30px; height: 30px; }
-button.text { border: 1px solid var(--divider-color); border-radius: 16px; padding: 4px 12px; background: none; cursor: pointer;
+button.text { border: 1px solid var(--divider-color); border-radius: 18px; padding: 8px 14px; min-height: 36px; background: none; cursor: pointer;
   color: var(--primary-text-color); font: inherit; font-size: 0.9em; }
 button.text:hover { border-color: var(--primary-color); }
 button.text.on { border-color: var(--primary-color); color: var(--primary-color);
@@ -127,10 +198,10 @@ button.text.on { border-color: var(--primary-color); color: var(--primary-color)
 .browse-panel > .fixed { flex: none; }
 .scroller { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .stage { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
-button.icon.nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 64px;
+button.icon.nav { position: absolute; top: 50%; transform: translateY(-50%); width: 56px; height: 72px;
   border-radius: 12px; color: var(--secondary-text-color); background: color-mix(in srgb, var(--primary-text-color) 5%, transparent); }
 button.icon.nav:hover { color: var(--primary-text-color); background: color-mix(in srgb, var(--primary-text-color) 12%, transparent); }
-button.icon.nav svg { width: 36px; height: 36px; }
+button.icon.nav svg { width: 40px; height: 40px; }
 button.icon.nav.prev { left: 0; }
 button.icon.nav.next { right: 0; }
 .dots { display: flex; justify-content: center; gap: 6px; margin-top: 8px; }
@@ -149,21 +220,21 @@ button.icon.nav.next { right: 0; }
 .what .name, .what .title, .what .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .what .sub { color: var(--secondary-text-color); font-size: 0.9em; }
 .controls { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 12px 0; }
-button.icon.play { width: 56px; height: 56px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+button.icon.play { width: 64px; height: 64px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
 button.icon.play:hover { background: color-mix(in srgb, var(--primary-color) 85%, #000); }
-button.icon.play svg { width: 30px; height: 30px; }
+button.icon.play svg { width: 34px; height: 34px; }
 .progress.none, .times.none { visibility: hidden; }
 .progress { height: 4px; border-radius: 2px; background: var(--divider-color); margin: 8px 0 0; overflow: hidden; }
 .progress div { height: 100%; background: var(--primary-color); }
 .times { display: flex; justify-content: space-between; color: var(--secondary-text-color); font-size: 0.75em; }
-input.bar { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 40px; margin: 0; border-radius: 12px;
+input.bar { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 48px; margin: 0; border-radius: 12px;
   cursor: pointer; --fill: var(--primary-color);
   background: linear-gradient(to right, var(--fill) var(--v), color-mix(in srgb, var(--primary-text-color) 7%, transparent) var(--v)); }
-input.bar::-webkit-slider-runnable-track { height: 40px; background: none; }
-input.bar::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 20px; margin-top: 10px; border-radius: 2px;
+input.bar::-webkit-slider-runnable-track { height: 48px; background: none; }
+input.bar::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 24px; margin-top: 12px; border-radius: 2px;
   background: #fff; box-shadow: 0 0 0 6px transparent; }
-input.bar::-moz-range-track { height: 40px; background: none; }
-input.bar::-moz-range-thumb { width: 4px; height: 20px; border: none; border-radius: 2px; background: #fff; }
+input.bar::-moz-range-track { height: 48px; background: none; }
+input.bar::-moz-range-thumb { width: 4px; height: 24px; border: none; border-radius: 2px; background: #fff; }
 input.bar:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
 .scale { position: relative; height: 1.4em; margin-top: 4px; color: var(--secondary-text-color); font-size: 0.85em; }
 .scale span { position: absolute; top: 0; }
@@ -172,18 +243,18 @@ input.bar:focus-visible { outline: 2px solid var(--primary-color); outline-offse
 .scale .at { transform: translateX(-50%); font-weight: 700; color: var(--primary-text-color); }
 .members { margin-top: 16px; border-top: 1px solid var(--divider-color); padding-top: 8px; }
 .member { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
-.member .tick { flex: none; display: inline-flex; width: 36px; height: 36px; padding: 0; align-items: center; justify-content: center;
+.member .tick { flex: none; display: inline-flex; width: 44px; height: 44px; padding: 0; align-items: center; justify-content: center;
   border: none; background: none; cursor: pointer; color: var(--secondary-text-color); border-radius: 50%; }
-.member .tick svg { width: 26px; height: 26px; fill: currentColor; }
+.member .tick svg { width: 28px; height: 28px; fill: currentColor; }
 .member .tick[aria-pressed="true"] { color: var(--primary-text-color); }
 .member .tick:disabled { cursor: default; opacity: 0.6; }
 .member .col { flex: 1; min-width: 0; }
-.member .label { color: var(--secondary-text-color); font-size: 0.9em; margin: 0 0 4px 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.member .label { color: var(--secondary-text-color); font-size: 0.9em; margin: 0 0 4px 48px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .member .line { display: flex; align-items: center; gap: 4px; }
 .member .line input.bar { flex: 1; width: auto; }
 .member.lead input.bar { --fill: var(--accent-color, #ff9800); }
 .member .n { flex: none; width: 3em; text-align: right; color: var(--secondary-text-color); font-weight: 700; font-size: 0.9em; align-self: flex-end;
-  line-height: 40px; }
+  line-height: 48px; }
 select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--divider-color);
   background: var(--card-background-color); color: var(--primary-text-color); }
 .target { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--secondary-text-color); }
@@ -206,19 +277,22 @@ select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid 
 .tile:hover .art, .tile:focus-visible .art { border-color: var(--primary-color); }
 .tile:focus-visible { outline: none; }
 .list { list-style: none; margin: 0; padding: 0; }
-.list li { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-radius: 6px; cursor: pointer; }
+.list li { display: flex; align-items: center; gap: 10px; padding: 6px 4px; min-height: 36px; border-radius: 6px; cursor: pointer; }
 .list li:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
 .list li.off { cursor: default; opacity: 0.45; }
 .list .no { width: 2em; text-align: right; color: var(--secondary-text-color); font-size: 0.85em; }
 .list .label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--primary-text-color); }
 .list .len { color: var(--secondary-text-color); font-size: 0.85em; }
+.list .art { width: 44px; height: 44px; box-sizing: border-box; padding: 2px; object-fit: contain; border: 1px solid var(--divider-color); }
+.list .art svg { width: 24px; height: 24px; }
+.list .label .sub { margin-left: 8px; color: var(--secondary-text-color); font-size: 0.85em; }
 h2 { font-size: 0.95em; font-weight: 500; margin: 12px 0 6px; color: var(--secondary-text-color); }
 .toast { margin-top: 8px; color: var(--secondary-text-color); font-size: 0.9em; min-height: 1.2em; }
 `;
 
 class GofsCard extends HTMLElement {
   static getStubConfig() {
-    return { url: "https://files.example.com", token: "gofs_", title: "go-fs" };
+    return { url: "https://files.example.com", token: "gofs_" };
   }
 
   static getConfigElement() {
@@ -243,6 +317,17 @@ class GofsCard extends HTMLElement {
     this._preselect = false; // the rooms are to be chosen for a repository opened
     this._active = ""; // the group Speakers controls
     this._activeRoom = ""; // a speaker of it, which it is found by once it is regrouped
+    this._layout = "tiles"; // how a repository is shown: tiles or list
+    try {
+      this._layout = window.localStorage.getItem("gofs-card-layout") === "list" ? "list" : "tiles";
+    } catch (e) {
+      // without storage the card shows tiles
+    }
+  }
+
+  // t is the words of key in the language of the card.
+  _t(key, ...args) {
+    return translate(language(this._config, this._hass), key, ...args);
   }
 
   setConfig(config) {
@@ -281,7 +366,11 @@ class GofsCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const before = language(this._config, this._hass);
     this._hass = hass;
+    if (this._config && language(this._config, hass) !== before) {
+      this._render();
+    }
   }
 
   getCardSize() {
@@ -317,14 +406,14 @@ class GofsCard extends HTMLElement {
     try {
       res = await fetch(this._base + "/.go-fs/ha/api/" + op, options);
     } catch (e) {
-      throw new Error("go-fs cannot be reached at " + this._base + ": " + e.message);
+      throw new Error(this._t("unreachable", this._base, e.message));
     }
     if (!res.ok) {
       const text = (await res.text()).trim();
       if (res.status === 401) {
-        throw new Error("go-fs refuses the token: " + (text || "it is not valid"));
+        throw new Error(this._t("refused", text || this._t("notValid")));
       }
-      throw new Error(text || "go-fs answered " + res.status);
+      throw new Error(text || this._t("answered", res.status));
     }
     if (res.status === 204) {
       return null;
@@ -358,7 +447,7 @@ class GofsCard extends HTMLElement {
       const info = await this._call("info");
       this._sources = info.sources || [];
       this._sonos = info.sonos;
-      this._problem = info.sonos ? "" : "Sonos is switched off in go-fs: set http.services.sonos.";
+      this._problem = info.sonos ? "" : this._t("sonosOff");
     } catch (e) {
       this._problem = e.message;
       this._render();
@@ -390,7 +479,7 @@ class GofsCard extends HTMLElement {
       const view = await this._call("speakers");
       this._groups = view.groups || [];
       this._polled = true;
-      if (this._problem.startsWith("go-fs")) {
+      if (this._problem && this._problem !== this._t("sonosOff")) {
         this._problem = "";
       }
     } catch (e) {
@@ -402,6 +491,12 @@ class GofsCard extends HTMLElement {
     const changed = this._view === "speakers" || this._signature() !== before || this._problem !== problem;
     if (!this._busy && changed) {
       this._render();
+    } else {
+      // the line at the top follows what plays, without drawing the rest
+      const head = this.shadowRoot.querySelector(".head h1");
+      if (head) {
+        head.innerHTML = this._headHTML();
+      }
     }
     if (document.visibilityState === "visible") {
       this._timer = window.setTimeout(() => this._poll(), 3000);
@@ -514,23 +609,24 @@ class GofsCard extends HTMLElement {
     }
     // where the card was scrolled to is kept while it shows the same place,
     // as it is drawn again for an image that arrived or a poll
-    const place = this._view + "\u0000" + this._place() + "\u0000" + this._query;
+    const place = this._view + "\u0000" + this._place() + "\u0000" + this._query + "\u0000" + this._layout;
     const same = place === this._drawn;
     const picks = this.shadowRoot.querySelector(".picks");
     const scroller = this.shadowRoot.querySelector(".scroller");
     const left = same && picks ? picks.scrollLeft : 0;
     const top = same && scroller ? scroller.scrollTop : 0;
     this._drawn = place;
-    const title = this._config.title || "go-fs";
-    const tabs = [{ id: "speakers", title: "Speakers" }, ...this._sources];
+    const tabs = [{ id: "speakers", title: this._t("speakers") }, ...this._sources];
     const browsing = !!this._source();
+    const layout = browsing ? `<button class="icon" data-do="layout" title="${this._t(this._layout === "list" ? "tileView" : "listView")}">
+      ${icon(this._layout === "list" ? "view-grid" : "view-list")}</button>` : "";
     // Speakers is always drawn, and hidden on the tab of a repository, so the
     // card is as high on every tab: a repository scrolls within that height
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <ha-card>
-        <div class="head"><h1>${esc(title)}</h1>
-          <button class="icon" data-do="refresh" title="Search for speakers again">${icon("refresh")}</button></div>
+        <div class="head"><h1>${this._headHTML()}</h1>${layout}
+          <button class="icon" data-do="refresh" title="${this._t("refresh")}">${icon("refresh")}</button></div>
         <div class="tabs" role="tablist">
           ${tabs.map((t) => `<button role="tab" data-tab="${esc(t.id)}" class="${this._view === t.id ? "on" : ""}"
             aria-selected="${this._view === t.id}">${esc(t.title)}</button>`).join("")}
@@ -553,6 +649,30 @@ class GofsCard extends HTMLElement {
       scrollerAgain.scrollTop = top;
     }
     this._wire();
+  }
+
+  // headHTML is the line at the top: what plays, on the group Speakers
+  // controls if it plays, or else on the first that does, with the rooms it
+  // plays in; the title where nothing plays.
+  _headHTML() {
+    const active = this._shownGroups().length > 0 ? this._activeGroup() : null;
+    const g = active && playing(active) ? active : this._shownGroups().find(playing);
+    const now = g ? this._nowPlaying(g) : null;
+    if (!now || !now.title) {
+      return esc(this._config.title || this._t("music"));
+    }
+    const line = now.title + (g.station && now.sub ? " – " + now.sub : "");
+    return `${esc(line)}<span class="where">${esc(this._groupName(g))}</span>`;
+  }
+
+  // nowPlaying is what a group plays: its title, and below it what the
+  // station says it plays or the place in the queue.
+  _nowPlaying(g) {
+    const st = g.state || {};
+    const session = g.session && (g.session.state === "playing" || g.session.state === "paused") ? g.session : null;
+    const title = st.title || (session ? session.title || session.name : "");
+    const sub = g.station ? (st.stream || "") : session ? this._t("nOfM", session.index + 1, session.files) : "";
+    return { title, sub };
   }
 
   // activeGroup is the group Speakers controls: the one its speaker plays
@@ -588,7 +708,7 @@ class GofsCard extends HTMLElement {
     }
     const groups = this._shownGroups();
     if (groups.length === 0) {
-      return `<p class="empty">go-fs has found no Sonos speaker yet.</p>`;
+      return `<p class="empty">${this._t("noSpeaker")}</p>`;
     }
     const g = this._activeGroup();
     return this._mainHTML(g, groups) + this._membersHTML(g);
@@ -613,8 +733,9 @@ class GofsCard extends HTMLElement {
     const st = g.state || {};
     const session = g.session && (g.session.state === "playing" || g.session.state === "paused") ? g.session : null;
     const plays = playing(g);
-    const title = st.title || (session ? session.title || session.name : "") || (st.transport === "STOPPED" ? "Stopped" : "");
-    const sub = g.station ? (st.stream || "") : session ? `${session.index + 1} of ${session.files}` : "";
+    const now = this._nowPlaying(g);
+    const title = now.title || (st.transport === "STOPPED" ? this._t("stopped") : "");
+    const sub = now.sub;
     const progress = st.duration > 0 ? Math.min(100, (100 * st.position) / st.duration) : 0;
     const art = g.art ? this._image(g.art.kind === "logo"
       ? `logo?source=${encodeURIComponent(g.art.source)}&id=${encodeURIComponent(g.art.id)}&v=${g.art.v || 0}`
@@ -630,8 +751,8 @@ class GofsCard extends HTMLElement {
       <div class="main" data-group="${esc(g.id)}">
         <div class="stage">
           <div class="hero">${art ? `<img src="${art}" alt="" draggable="false">` : `<div class="icon-art">${icon(g.station ? "radio" : "speaker")}</div>`}
-            ${several ? `<button class="icon nav prev" data-nav="-1" title="Previous group">${icon("chevron-left")}</button>
-              <button class="icon nav next" data-nav="1" title="Next group">${icon("chevron-right")}</button>` : ""}</div>
+            ${several ? `<button class="icon nav prev" data-nav="-1" title="${this._t("previousGroup")}">${icon("chevron-left")}</button>
+              <button class="icon nav next" data-nav="1" title="${this._t("nextGroup")}">${icon("chevron-right")}</button>` : ""}</div>
           <div class="what">
             <div class="name">${esc(name)}</div>
             <div class="title">${esc(title) || "&nbsp;"}</div>
@@ -644,14 +765,14 @@ class GofsCard extends HTMLElement {
         <div class="progress ${timed ? "" : "none"}"><div style="width:${progress}%"></div></div>
         <div class="times ${timed ? "" : "none"}"><span>${timed ? clock(st.position) : "&nbsp;"}</span><span>${timed ? clock(st.duration) : ""}</span></div>
         <div class="controls">
-          <button class="icon" data-do="volume-down" title="Quieter">${icon("volume-down")}</button>
-          <button class="icon" data-do="previous" title="Previous" ${session && session.index > 0 ? "" : "disabled"}>${icon("previous")}</button>
-          <button class="icon play" data-do="${center}" title="${center === "resume" ? "Play" : center === "stop" ? "Stop" : "Pause"}">${icon(center === "resume" ? "play" : center)}</button>
-          <button class="icon" data-do="next" title="Next" ${session && session.index < session.files - 1 ? "" : "disabled"}>${icon("next")}</button>
-          <button class="icon" data-do="volume-up" title="Louder">${icon("volume-up")}</button>
+          <button class="icon" data-do="volume-down" title="${this._t("quieter")}">${icon("volume-down")}</button>
+          <button class="icon" data-do="previous" title="${this._t("previous")}" ${session && session.index > 0 ? "" : "disabled"}>${icon("previous")}</button>
+          <button class="icon play" data-do="${center}" title="${this._t(center === "resume" ? "play" : center)}">${icon(center === "resume" ? "play" : center)}</button>
+          <button class="icon" data-do="next" title="${this._t("next")}" ${session && session.index < session.files - 1 ? "" : "disabled"}>${icon("next")}</button>
+          <button class="icon" data-do="volume-up" title="${this._t("louder")}">${icon("volume-up")}</button>
         </div>
         <input type="range" class="bar" min="0" max="100" value="${volume}" style="--v:${volume}%" data-do="group-volume"
-          aria-label="Volume of every room of ${esc(name)}">
+          aria-label="${esc(this._t("groupVolume", name))}">
         <div class="scale">${this._scaleHTML(volume)}</div>
       </div>`;
   }
@@ -677,13 +798,13 @@ class GofsCard extends HTMLElement {
       return `
         <div class="member ${lead ? "lead" : ""}" data-speaker="${esc(r.uuid)}">
           <button class="tick" data-do="tick" aria-pressed="${ticked}" ${alone ? "disabled" : ""}
-            title="${alone ? "" : ticked ? `Let ${esc(r.room)} play on its own` : `Let ${esc(r.room)} play along`}">${icon(ticked ? "ticked" : "unticked")}</button>
+            title="${alone ? "" : esc(this._t(ticked ? "alone" : "along", r.room))}">${icon(ticked ? "ticked" : "unticked")}</button>
           <div class="col">
             <div class="label" title="${esc(m.model || "")}">${esc(r.room)}</div>
             <div class="line">
-              <button class="icon" data-do="speaker-mute" data-muted="${m.muted ? "0" : "1"}" title="${m.muted ? "Unmute" : "Mute"} ${esc(r.room)}">${icon(m.muted ? "mute" : "volume")}</button>
+              <button class="icon" data-do="speaker-mute" data-muted="${m.muted ? "0" : "1"}" title="${esc(this._t(m.muted ? "unmute" : "mute", r.room))}">${icon(m.muted ? "mute" : "volume")}</button>
               <input type="range" class="bar" min="0" max="100" value="${volume}" style="--v:${volume}%" data-do="speaker-volume"
-                aria-label="Volume of ${esc(r.room)}">
+                aria-label="${esc(this._t("volumeOf", r.room))}">
             </div>
           </div>
           <span class="n">${volume}%</span>
@@ -712,10 +833,10 @@ class GofsCard extends HTMLElement {
     this._choose();
     const rooms = this._allRooms();
     if (rooms.length === 0) {
-      return this._polled ? `<p class="empty">go-fs has found no Sonos speaker yet.</p>` : "";
+      return this._polled ? `<p class="empty">${this._t("noSpeaker")}</p>` : "";
     }
-    return `<div class="target"><span>Play on</span>
-      <div class="picks" role="group" aria-label="Play on">
+    return `<div class="target"><span>${this._t("playOn")}</span>
+      <div class="picks" role="group" aria-label="${this._t("playOn")}">
         ${rooms.map((r) => {
           const on = this._selected.has(r.room);
           return `<button class="text ${on ? "on" : ""}" data-room="${esc(r.room)}" aria-pressed="${on}">${esc(r.room)}</button>`;
@@ -725,14 +846,14 @@ class GofsCard extends HTMLElement {
 
   _browseHTML() {
     const b = this._browse;
-    const search = this._config.search ? `<div class="searchbar"><input type="search" placeholder="Search ${esc(b.source.title)}"
-      value="${esc(this._query)}" data-do="search" aria-label="Search ${esc(b.source.title)}"></div>` : "";
+    const search = this._config.search ? `<div class="searchbar"><input type="search" placeholder="${esc(this._t("search", b.source.title))}"
+      value="${esc(this._query)}" data-do="search" aria-label="${esc(this._t("search", b.source.title))}"></div>` : "";
     let content;
     if (this._query) {
       content = this._searchHTML();
     } else if (!this._items) {
       this._load();
-      content = `<p class="empty">Loading…</p>`;
+      content = `<p class="empty">${this._t("loading")}</p>`;
     } else if (this._items.error) {
       content = `<p class="problem">${esc(this._items.error)}</p>`;
     } else {
@@ -744,14 +865,32 @@ class GofsCard extends HTMLElement {
 
   _stationsHTML(source, stations) {
     if (!stations || stations.length === 0) {
-      return `<p class="empty">There are no stations yet: add them on the Radio page of go-fs.</p>`;
+      return `<p class="empty">${this._t("noStations")}</p>`;
     }
-    return `<div class="tiles">${stations.map((s) => {
-      const logo = s.logo ? this._image(`logo?source=${encodeURIComponent(source.id)}&id=${encodeURIComponent(s.id)}&v=${s.modified}`) : null;
-      return `<button class="tile" data-play="station" data-source="${esc(source.id)}" data-id="${esc(s.id)}" title="Play ${esc(s.name)}">
-        ${logo ? `<img class="art" src="${logo}" alt="">` : `<div class="art">${icon("radio")}</div>`}
-        <span class="label">${esc(s.name)}</span></button>`;
-    }).join("")}</div>`;
+    return this._itemsHTML(stations.map((s) => this._stationItem(source.id, s)));
+  }
+
+  // stationItem is a station as itemsHTML shows it.
+  _stationItem(source, s) {
+    return {
+      attrs: `data-play="station" data-source="${esc(source)}" data-id="${esc(s.id)}" title="${esc(s.name)}"`,
+      art: s.logo ? this._image(`logo?source=${encodeURIComponent(source)}&id=${encodeURIComponent(s.id)}&v=${s.modified}`) : null,
+      icon: "radio",
+      label: s.name,
+    };
+  }
+
+  // itemsHTML shows stations, artists or albums as tiles or as a list, as
+  // chosen at the top: each with its attributes, its image or icon, its
+  // name and what is written under it.
+  _itemsHTML(items) {
+    const art = (it) => it.art ? `<img class="art" src="${it.art}" alt="">` : `<div class="art">${icon(it.icon)}</div>`;
+    if (this._layout === "list") {
+      return `<ul class="list">${items.map((it) => `<li ${it.attrs}>${art(it)}
+        <span class="label">${esc(it.label)}${it.sub ? `<span class="sub">${esc(it.sub)}</span>` : ""}</span></li>`).join("")}</ul>`;
+    }
+    return `<div class="tiles">${items.map((it) => `<button class="tile" ${it.attrs}>${art(it)}
+      <span class="label">${esc(it.label)}</span>${it.sub !== undefined ? `<span class="sub">${esc(it.sub)}</span>` : ""}</button>`).join("")}</div>`;
   }
 
   _cover(source, id) {
@@ -762,40 +901,37 @@ class GofsCard extends HTMLElement {
     const b = this._browse;
     const here = b.path[b.path.length - 1];
     const crumbs = b.path.length > 0 ? `<div class="crumbs">
-      <button class="icon" data-do="back" title="Back">${icon("back")}</button>
+      <button class="icon" data-do="back" title="${this._t("back")}">${icon("back")}</button>
       <span class="here">${esc(here.name)}</span>
-      ${here.kind === "album" ? `<button class="text" data-play="album" data-source="${esc(b.source.id)}" data-id="${esc(here.id)}">Play album</button>` : ""}
-      ${here.kind === "artist" ? `<button class="text" data-play="artist" data-source="${esc(b.source.id)}" data-id="${esc(here.id)}">Play all</button>` : ""}
+      ${here.kind === "album" ? `<button class="text" data-play="album" data-source="${esc(b.source.id)}" data-id="${esc(here.id)}">${this._t("playAlbum")}</button>` : ""}
+      ${here.kind === "artist" ? `<button class="text" data-play="artist" data-source="${esc(b.source.id)}" data-id="${esc(here.id)}">${this._t("playAll")}</button>` : ""}
     </div>` : "";
     const items = this._items;
     if (items.artists) {
       if (items.artists.length === 0) {
-        return `<p class="empty">The library has no tracks yet.</p>`;
+        return `<p class="empty">${this._t("noLibrary")}</p>`;
       }
-      return crumbs + `<div class="tiles">${items.artists.map((a) => {
-        const cover = this._cover(b.source.id, a.cover);
-        return `<button class="tile" data-open="artist" data-id="${esc(a.id)}" data-name="${esc(a.name)}">
-          ${cover ? `<img class="art" src="${cover}" alt="">` : `<div class="art">${icon("music")}</div>`}
-          <span class="label">${esc(a.name)}</span><span class="sub">${a.albums} album${a.albums === 1 ? "" : "s"}</span></button>`;
-      }).join("")}</div>`;
+      return crumbs + this._itemsHTML(items.artists.map((a) => ({
+        attrs: `data-open="artist" data-id="${esc(a.id)}" data-name="${esc(a.name)}"`,
+        art: this._cover(b.source.id, a.cover), icon: "music", label: a.name,
+        sub: this._t(a.albums === 1 ? "album" : "albums", a.albums),
+      })));
     }
     if (items.albums) {
-      return crumbs + `<div class="tiles">${items.albums.map((a) => {
-        const cover = this._cover(b.source.id, a.cover);
-        return `<button class="tile" data-open="album" data-id="${esc(a.id)}" data-name="${esc(a.name)}">
-          ${cover ? `<img class="art" src="${cover}" alt="">` : `<div class="art">${icon("music")}</div>`}
-          <span class="label">${esc(a.name)}</span><span class="sub">${esc(a.year || "")}</span></button>`;
-      }).join("")}</div>`;
+      return crumbs + this._itemsHTML(items.albums.map((a) => ({
+        attrs: `data-open="album" data-id="${esc(a.id)}" data-name="${esc(a.name)}"`,
+        art: this._cover(b.source.id, a.cover), icon: "music", label: a.name, sub: String(a.year || ""),
+      })));
     }
     return crumbs + this._tracksHTML(b.source.id, items.tracks || []);
   }
 
   _tracksHTML(source, tracks, withAlbum) {
     if (tracks.length === 0) {
-      return `<p class="empty">No tracks.</p>`;
+      return `<p class="empty">${this._t("noTracks")}</p>`;
     }
     return `<ul class="list">${tracks.map((t) => `
-      <li class="${t.playable ? "" : "off"}" ${t.playable ? `data-play="track" data-source="${esc(source)}" data-id="${esc(t.id)}"` : `title="Sonos speakers do not play this kind of file"`}>
+      <li class="${t.playable ? "" : "off"}" ${t.playable ? `data-play="track" data-source="${esc(source)}" data-id="${esc(t.id)}"` : `title="${esc(this._t("notPlayable"))}"`}>
         <span class="no">${withAlbum ? "" : esc(t.number || "")}</span>
         <span class="label">${esc(t.name)}${withAlbum ? ` <span class="len">· ${esc(t.artist)} · ${esc(t.album)}</span>` : ""}</span>
         <span class="len">${t.duration ? clock(t.duration) : ""}</span>
@@ -805,34 +941,29 @@ class GofsCard extends HTMLElement {
   _searchHTML() {
     const r = this._results;
     if (!r) {
-      return `<p class="empty">Searching…</p>`;
+      return `<p class="empty">${this._t("searchingFor")}</p>`;
     }
     if (r.error) {
       return `<p class="problem">${esc(r.error)}</p>`;
     }
     let html = "";
     if (r.stations.length > 0) {
-      html += `<h2>Stations</h2><div class="tiles">${r.stations.map((s) => {
-        const logo = s.logo ? this._image(`logo?source=${encodeURIComponent(s.source)}&id=${encodeURIComponent(s.id)}&v=${s.modified}`) : null;
-        return `<button class="tile" data-play="station" data-source="${esc(s.source)}" data-id="${esc(s.id)}">
-          ${logo ? `<img class="art" src="${logo}" alt="">` : `<div class="art">${icon("radio")}</div>`}
-          <span class="label">${esc(s.name)}</span></button>`;
-      }).join("")}</div>`;
+      html += `<h2>${this._t("stations")}</h2>` + this._itemsHTML(r.stations.map((s) => this._stationItem(s.source, s)));
     }
     if (r.artists.length > 0) {
-      html += `<h2>Artists</h2><ul class="list">${r.artists.map((h) =>
+      html += `<h2>${this._t("artists")}</h2><ul class="list">${r.artists.map((h) =>
         `<li data-play="artist" data-source="${esc(h.source)}" data-id="${esc(h.item.id)}"><span class="label">${esc(h.item.name)}</span>
-         <span class="len">${h.item.albums} album${h.item.albums === 1 ? "" : "s"}</span></li>`).join("")}</ul>`;
+         <span class="len">${esc(this._t(h.item.albums === 1 ? "album" : "albums", h.item.albums))}</span></li>`).join("")}</ul>`;
     }
     if (r.albums.length > 0) {
-      html += `<h2>Albums</h2><ul class="list">${r.albums.map((h) =>
+      html += `<h2>${this._t("albumsHeading")}</h2><ul class="list">${r.albums.map((h) =>
         `<li data-play="album" data-source="${esc(h.source)}" data-id="${esc(h.item.id)}"><span class="label">${esc(h.item.name)}</span>
          <span class="len">${esc(h.item.artist)}</span></li>`).join("")}</ul>`;
     }
     if (r.tracks.length > 0) {
-      html += `<h2>Tracks</h2>` + r.tracks.map((h) => this._tracksHTML(h.source, [h.item], true)).join("");
+      html += `<h2>${this._t("tracks")}</h2>` + r.tracks.map((h) => this._tracksHTML(h.source, [h.item], true)).join("");
     }
-    return html || `<p class="empty">Nothing found.</p>`;
+    return html || `<p class="empty">${this._t("nothingFound")}</p>`;
   }
 
   // --- browsing ----------------------------------------------------------
@@ -921,7 +1052,7 @@ class GofsCard extends HTMLElement {
   _play(kind, source, id) {
     const rooms = this._allRooms().filter((r) => this._selected.has(r.room));
     if (rooms.length === 0) {
-      this._toast = this._allRooms().length > 0 ? "Pick a speaker to play on." : "go-fs has found no speaker to play on.";
+      this._toast = this._t(this._allRooms().length > 0 ? "pickSpeaker" : "noSpeakerToPlay");
       this._render();
       return;
     }
@@ -930,7 +1061,7 @@ class GofsCard extends HTMLElement {
     const order = [lead, ...rooms.filter((r) => r !== lead)].map((r) => r.room);
     const body = { rooms: order, source };
     body[kind] = id;
-    this._act("play", body, "Playing on " + order.join(", ") + ".");
+    this._act("play", body, this._t("playingOn", order.join(", ")));
   }
 
   // --- what the card does ------------------------------------------------
@@ -941,10 +1072,22 @@ class GofsCard extends HTMLElement {
       this._openTab(tab.dataset.tab);
     }));
     root.querySelector("[data-do='refresh']").addEventListener("click", () => {
-      this._toast = "Searching for speakers…";
+      this._toast = this._t("searching");
       this._render();
       this._act("refresh", {}, "");
     });
+    const layout = root.querySelector("[data-do='layout']");
+    if (layout) {
+      layout.addEventListener("click", () => {
+        this._layout = this._layout === "list" ? "tiles" : "list";
+        try {
+          window.localStorage.setItem("gofs-card-layout", this._layout);
+        } catch (e) {
+          // kept for this page only
+        }
+        this._render();
+      });
+    }
     root.querySelectorAll("[data-nav]").forEach((button) => button.addEventListener("click", () => {
       this._switchGroup(Number(button.dataset.nav));
     }));
@@ -988,7 +1131,7 @@ class GofsCard extends HTMLElement {
       main.querySelectorAll("button[data-do]").forEach((button) => button.addEventListener("click", () => {
         const op = button.dataset.do;
         if (op === "volume-down" || op === "volume-up") {
-          this._setAll(g, this._loudest(g) + (op === "volume-up" ? 5 : -5));
+          this._setAll(g, stepVolume(this._loudest(g), op === "volume-up"));
         } else {
           this._act(op, { group });
         }
@@ -1095,7 +1238,15 @@ class GofsCardEditor extends HTMLElement {
   }
 
   set hass(hass) {
+    const before = language(this._config, this._hass);
     this._hass = hass;
+    if (this._drawn && language(this._config, hass) !== before) {
+      this._draw();
+    }
+  }
+
+  _t(key, ...args) {
+    return translate(language(this._config, this._hass), key, ...args);
   }
 
   _draw() {
@@ -1110,15 +1261,17 @@ class GofsCardEditor extends HTMLElement {
         .gofs-editor small { color: var(--secondary-text-color); }
       </style>
       <div class="gofs-editor">
-        <label>Address of go-fs<input name="url" placeholder="https://files.example.com"></label>
-        <label>Token that sets allowHomeAssistant<input name="token" type="password" autocomplete="off" placeholder="gofs_…"></label>
-        <label>Title<input name="title" placeholder="go-fs"></label>
-        <label>Opens on<select name="view"></select></label>
-        <label>Default speaker<input name="default_speaker" placeholder="Küche">
-          <small>Played on while nothing plays. * stands for any characters, ? for one.</small></label>
-        <label>Ignore speakers<input name="ignore_speakers" placeholder="Bad, Sub*">
-          <small>Rooms the card leaves out, apart by commas. * and ? as above.</small></label>
-        <label class="check"><input name="search" type="checkbox"> Show a search box on the tab of a repository</label>
+        <label>${this._t("edUrl")}<input name="url" placeholder="https://files.example.com"></label>
+        <label>${this._t("edToken")}<input name="token" type="password" autocomplete="off" placeholder="gofs_…"></label>
+        <label>${this._t("edTitle")}<input name="title" placeholder="${this._t("music")}"></label>
+        <label>${this._t("edLanguage")}<select name="language"><option value="">${this._t("edAuto")}</option>
+          <option value="en">English</option><option value="de">Deutsch</option></select></label>
+        <label>${this._t("edOpens")}<select name="view"></select></label>
+        <label>${this._t("edDefault")}<input name="default_speaker" placeholder="Küche">
+          <small>${this._t("edDefaultHelp")}</small></label>
+        <label>${this._t("edIgnore")}<input name="ignore_speakers" placeholder="Bad, Sub*">
+          <small>${this._t("edIgnoreHelp")}</small></label>
+        <label class="check"><input name="search" type="checkbox"> ${this._t("edSearch")}</label>
       </div>`;
     this._fillViews();
     this.querySelectorAll("input, select").forEach((field) => {
@@ -1141,8 +1294,12 @@ class GofsCardEditor extends HTMLElement {
         } else {
           delete config[field.name];
         }
+        const relabel = field.name === "language" && language(config, this._hass) !== language(this._config, this._hass);
         this._config = config;
         this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+        if (relabel) {
+          this._draw();
+        }
       });
     });
   }
@@ -1155,9 +1312,9 @@ class GofsCardEditor extends HTMLElement {
       return;
     }
     const want = this._config.view || "speakers";
-    const views = [{ id: "speakers", title: "Speakers" }, ...(this._sources || [])];
+    const views = [{ id: "speakers", title: this._t("speakers") }, ...(this._sources || [])];
     if (!views.some((v) => v.id === want)) {
-      views.push({ id: want, title: want === "browse" ? "The first repository" : want });
+      views.push({ id: want, title: want === "browse" ? this._t("edFirst") : want });
     }
     select.innerHTML = views.map((v) => `<option value="${esc(v.id)}">${esc(v.title)}</option>`).join("");
     select.value = want;

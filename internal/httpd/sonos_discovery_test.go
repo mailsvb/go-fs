@@ -82,3 +82,28 @@ func TestSonosSearchInTheBackground(t *testing.T) {
 		t.Fatal("the background search did not stop")
 	}
 }
+
+// TestSonosSearchByHandPutsOffTheBackground has the background search wait a
+// whole interval after a search asked for by hand, rather than search again
+// at its start.
+func TestSonosSearchByHandPutsOffTheBackground(t *testing.T) {
+	sp := newSpeaker(t)
+	server := sonosServer(t, sp, nil)
+	set := server.settings()
+	if _, err := server.sonosSearch(context.Background(), set, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	byHand := server.sonos.lastSearch(set.cfg.SonosSpeakers)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		server.runSonosDiscovery(ctx)
+	}()
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+	<-done
+	if last := server.sonos.lastSearch(set.cfg.SonosSpeakers); !last.Equal(byHand) {
+		t.Errorf("the background searched %v after the search by hand at %v", last.Sub(byHand), byHand)
+	}
+}

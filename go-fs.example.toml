@@ -834,8 +834,9 @@ sonosSpeakers = []
 # and the listing, a bearer token and Home Assistant control them from what
 # was kept rather than waiting for a search. A speaker that no longer
 # answers is dropped after three searches in a row; Search again in the
-# dialog, or "refresh" from Home Assistant, searches at once.
-sonosDiscoveryInterval = 60
+# dialog, or "refresh" from Home Assistant, searches at once at any time,
+# and the next search in the background comes a whole interval after it.
+sonosDiscoveryInterval = 600
 # The origins whose pages may call the Home Assistant API below /.go-fs/ha/,
 # such as ["https://ha.example.com", "http://192.168.0.20:8123"]: the go-fs
 # card of a Home Assistant dashboard calls it from the browser. Empty lets

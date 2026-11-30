@@ -13,7 +13,8 @@ import (
 )
 
 // The speakers are searched for in the background, while http.services.sonos
-// is on: at the start, and then every http.services.sonosDiscoveryInterval.
+// is on: at the start, and then once http.services.sonosDiscoveryInterval
+// has passed since the last search, which may have been asked for by hand.
 // What a search finds is kept, and every request takes the speakers from
 // what was kept, so that the dialog, a bearer token and Home Assistant never
 // wait for a search, which takes a few seconds. Only the first request,
@@ -306,22 +307,40 @@ func (s *Server) sonosSearch(ctx context.Context, set *settings, asked time.Time
 	return groups, nil
 }
 
-// runSonosDiscovery searches for the speakers at once and then at every
-// http.services.sonosDiscoveryInterval, while Sonos is on, until the server
-// stops. A reload that changes the interval or switches Sonos on is taken
-// at the next turn.
+// lastSearch is when the last search with the speakers of the
+// configuration ended, by hand or in the background; zero for none.
+func (st *sonosState) lastSearch(speakers []string) time.Time {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !slices.Equal(st.speakers, speakers) {
+		return time.Time{}
+	}
+	return st.searched
+}
+
+// runSonosDiscovery searches for the speakers at once and then once
+// http.services.sonosDiscoveryInterval has passed since the last search,
+// while Sonos is on, until the server stops. A search asked for by hand,
+// with Search again or refresh, counts, so the next one in the background
+// comes a whole interval after it. A reload that changes the interval or
+// switches Sonos on is taken at the next turn.
 func (s *Server) runSonosDiscovery(ctx context.Context) {
 	ctx = logging.WithLogger(ctx, s.log)
 	for {
 		set := s.settings()
+		wait := set.cfg.SonosInterval()
 		if sonosOn(set) {
-			searchCtx, cancel := context.WithTimeout(ctx, sonosDiscoverTime)
-			if _, err := s.sonosSearch(searchCtx, set, time.Now()); err != nil && ctx.Err() == nil {
-				s.log.Debug("http sonos search in the background failed", "error", err)
+			if last := s.sonos.lastSearch(set.cfg.SonosSpeakers); !last.IsZero() && time.Since(last) < wait {
+				wait -= time.Since(last)
+			} else {
+				searchCtx, cancel := context.WithTimeout(ctx, sonosDiscoverTime)
+				if _, err := s.sonosSearch(searchCtx, set, time.Now()); err != nil && ctx.Err() == nil {
+					s.log.Debug("http sonos search in the background failed", "error", err)
+				}
+				cancel()
 			}
-			cancel()
 		}
-		timer := time.NewTimer(set.cfg.SonosInterval())
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()

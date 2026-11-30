@@ -1175,7 +1175,8 @@ type HTTPServices struct {
 	// SonosDiscoveryInterval is how often, in seconds, the server searches
 	// the network for speakers in the background, while Sonos is on. The
 	// speakers found are kept, and every request takes them from what was
-	// kept rather than searching itself. 60 when not set; at least 10.
+	// kept rather than searching itself; a search asked for by hand counts.
+	// 600, ten minutes, when not set; at least 10.
 	SonosDiscoveryInterval int `toml:"sonosDiscoveryInterval"`
 	// HomeAssistantOrigins are the origins, such as
 	// https://ha.example.com, whose pages may call the Home Assistant API
@@ -1188,7 +1189,7 @@ type HTTPServices struct {
 
 // DefaultSonosDiscoveryInterval is how often the speakers are searched for
 // when http.services.sonosDiscoveryInterval is not set, in seconds.
-const DefaultSonosDiscoveryInterval = 60
+const DefaultSonosDiscoveryInterval = 600
 
 // minSonosDiscoveryInterval is the shortest interval accepted: a search
 // sends to every interface and waits for the answers.

@@ -600,7 +600,9 @@ it was handed out. It stops working as soon as the file changes, and while
 
 The server searches for the speakers in the background while
 `http.services.sonos` is on: at its start, and then every
-`http.services.sonosDiscoveryInterval` seconds, 60 by default. The dialog,
+`http.services.sonosDiscoveryInterval` seconds, 600 (ten minutes) by
+default, counted from the last search, so one asked for by hand puts the
+next one in the background off. The dialog,
 a bearer token and [Home Assistant](HOMEASSISTANT.md) take the speakers from
 what the last search found, so none of them waits for a search; only a
 request that comes before the first search has ended does, and **Search
