@@ -30,12 +30,12 @@ import (
 // allowHomeAssistant, which its configuration holds:
 //
 //   - the repositories that set homeAssistant: the stations of a radio one,
-//     and the artists, albums and tracks of a jellyfin or a subsonic one,
-//     with their logos and covers;
+//     and the artists, albums, genres and tracks of a jellyfin or a subsonic
+//     one, with their logos and covers;
 //   - every speaker the background search found, grouped, with what each
 //     group plays and the volume of each speaker;
-//   - playing a station, a track, an album or an artist on a group, or on
-//     rooms named, which are grouped for it; and pausing, resuming,
+//   - playing a station, a track, an album, an artist or a genre on a
+//     group, or on rooms named, which are grouped for it; and pausing, resuming,
 //     stopping, skipping, seeking, the volume and the mute of a group or of
 //     a speaker, and grouping the speakers.
 //
@@ -263,12 +263,13 @@ type haBody struct {
 	Position *int `json:"position,omitempty"`
 
 	// What play plays: a station of a radio repository, or a track, an
-	// album or an artist of a music one, from the track at Index.
+	// album, an artist or a genre of a music one, from the track at Index.
 	Source  string `json:"source,omitempty"`
 	Station string `json:"station,omitempty"`
 	Track   string `json:"track,omitempty"`
 	Album   string `json:"album,omitempty"`
 	Artist  string `json:"artist,omitempty"`
+	Genre   string `json:"genre,omitempty"`
 	Index   *int   `json:"index,omitempty"`
 }
 
@@ -285,6 +286,7 @@ var haEndpoints = map[string]haEndpoint{
 	"logo":           {method: http.MethodGet, serve: (*haRequest).logo},
 	"artists":        {method: http.MethodGet, serve: (*haRequest).artists},
 	"albums":         {method: http.MethodGet, serve: (*haRequest).albums},
+	"genres":         {method: http.MethodGet, serve: (*haRequest).genres},
 	"tracks":         {method: http.MethodGet, serve: (*haRequest).tracks},
 	"cover":          {method: http.MethodGet, serve: (*haRequest).cover},
 	"search":         {method: http.MethodGet, serve: (*haRequest).search},
@@ -400,6 +402,14 @@ type haAlbumJSON struct {
 	Cover  string `json:"cover,omitempty"`
 }
 
+type haGenreJSON struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Albums int    `json:"albums"`
+	Tracks int    `json:"tracks"`
+	Cover  string `json:"cover,omitempty"`
+}
+
 type haTrackJSON struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -432,6 +442,10 @@ func albumJSON(a *jellyfin.Album) haAlbumJSON {
 		view.Artist = a.Artist.Name
 	}
 	return view
+}
+
+func genreJSON(g *jellyfin.Genre) haGenreJSON {
+	return haGenreJSON{ID: g.ID, Name: g.Name, Albums: len(g.Albums), Tracks: len(g.Tracks), Cover: coverID(g)}
 }
 
 func trackJSON(t *jellyfin.Track) haTrackJSON {
@@ -479,6 +493,19 @@ func (q *haRequest) albums() {
 	writeJSON(q.w, http.StatusOK, map[string]any{"albums": views})
 }
 
+// genres are the genres the tracks of the library are tagged with, by name.
+func (q *haRequest) genres() {
+	l, _, ok := q.library()
+	if !ok {
+		return
+	}
+	views := make([]haGenreJSON, 0, len(l.Genres))
+	for _, g := range l.Genres {
+		views = append(views, genreJSON(g))
+	}
+	writeJSON(q.w, http.StatusOK, map[string]any{"genres": views})
+}
+
 func (q *haRequest) tracks() {
 	l, _, ok := q.library()
 	if !ok {
@@ -501,6 +528,13 @@ func (q *haRequest) tracks() {
 			return
 		}
 		tracks = a.Tracks
+	case query.Get("genre") != "":
+		g, ok := l.Item(query.Get("genre")).(*jellyfin.Genre)
+		if !ok {
+			q.fail(http.StatusNotFound, "There is no such genre.")
+			return
+		}
+		tracks = g.Tracks
 	default:
 		// every track of the library, by title, as the card lists them where
 		// it shows tracks alone
@@ -1025,7 +1059,7 @@ func (q *haRequest) play() {
 			q.fail(http.StatusNotFound, "There is no such station.")
 			return
 		}
-	case body.Track != "" || body.Album != "" || body.Artist != "":
+	case body.Track != "" || body.Album != "" || body.Artist != "" || body.Genre != "":
 		var ok bool
 		if src, ok = q.source(body.Source, config.RepositoryTypeJellyfin, config.RepositoryTypeSubsonic); !ok {
 			return
@@ -1049,6 +1083,13 @@ func (q *haRequest) play() {
 				return
 			}
 			queue = a.Tracks
+		case body.Genre != "":
+			g, ok := lib.Item(body.Genre).(*jellyfin.Genre)
+			if !ok {
+				q.fail(http.StatusNotFound, "There is no such genre.")
+				return
+			}
+			queue = g.Tracks
 		default:
 			a, ok := lib.Item(body.Artist).(*jellyfin.Artist)
 			if !ok {
@@ -1078,7 +1119,7 @@ func (q *haRequest) play() {
 			}
 		}
 	default:
-		q.fail(http.StatusBadRequest, "Name a station, a track, an album or an artist to play.")
+		q.fail(http.StatusBadRequest, "Name a station, a track, an album, an artist or a genre to play.")
 		return
 	}
 

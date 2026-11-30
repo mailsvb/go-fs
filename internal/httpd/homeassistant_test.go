@@ -42,8 +42,14 @@ func haServer(t *testing.T, tune func(*httpConfig)) (*testServer, *speaker, stri
 	for i, name := range []string{"01 One.mp3", "02 Two.mp3", "03 Three.wma"} {
 		href := "Band/First/" + name
 		server.write(t, "music/"+href, "track")
+		// the first two are tagged with a genre, the third with none
+		genre := ""
+		if i < 2 {
+			genre = "Rock"
+		}
 		sources = append(sources, jellyfin.Source{Href: href, Size: 5, ModTime: time.Now(), Track: audio.Track{
-			Title: strings.TrimSuffix(name[3:], filepath.Ext(name)), Artist: "Band", Album: "First", Number: i + 1}})
+			Title: strings.TrimSuffix(name[3:], filepath.Ext(name)), Artist: "Band", Album: "First", Number: i + 1,
+			Genre: genre}})
 	}
 	server.write(t, "music/Band/First/cover.png", string(audiotest.PNG))
 	onDisk := filepath.Join(server.base, "music")
@@ -170,6 +176,18 @@ func TestHomeAssistantBrowsesTheRepositories(t *testing.T) {
 	if len(all) != 3 || all[0].Name != "One" || all[1].Name != "Three" || all[2].Name != "Two" || all[0].Album != "First" {
 		t.Fatalf("every track %s", body)
 	}
+	_, body = haAsk(t, server, plain, http.MethodGet, "genres?source=music", nil)
+	genres := haDecode[struct{ Genres []haGenreJSON }](t, body).Genres
+	if len(genres) != 1 || genres[0].Name != "Rock" || genres[0].Tracks != 2 || genres[0].Albums != 1 || genres[0].Cover == "" {
+		t.Fatalf("genres %s", body)
+	}
+	_, body = haAsk(t, server, plain, http.MethodGet, "tracks?source=music&genre="+genres[0].ID, nil)
+	if rock := haDecode[struct{ Tracks []haTrackJSON }](t, body).Tracks; len(rock) != 2 || rock[0].Name != "One" || rock[1].Name != "Two" {
+		t.Fatalf("the tracks of a genre %s", body)
+	}
+	if res, _ := haAsk(t, server, plain, http.MethodGet, "tracks?source=music&genre="+albums[0].ID, nil); res.StatusCode != http.StatusNotFound {
+		t.Errorf("the tracks of an album asked for as a genre = %d, want 404", res.StatusCode)
+	}
 	_, body = haAsk(t, server, plain, http.MethodGet, "search?q=on", nil)
 	if hits := haDecode[struct {
 		Stations []json.RawMessage
@@ -288,6 +306,26 @@ func TestHomeAssistantPlaysAnAlbumAndControlsTheSpeakers(t *testing.T) {
 	}
 	if res, _ := haAsk(t, server, plain, http.MethodPost, "volume", haBody{Group: "RINCON_GONE"}); res.StatusCode != http.StatusNotFound {
 		t.Errorf("a group that is not there = %d", res.StatusCode)
+	}
+}
+
+func TestHomeAssistantPlaysAGenre(t *testing.T) {
+	server, sp, plain, _ := haServer(t, nil)
+	l := haLibrary(config.MediaSource{Name: "music", Type: config.RepositoryTypeJellyfin})
+	res, body := haAsk(t, server, plain, http.MethodPost, "play", haBody{Rooms: []string{"Kitchen"}, Source: "music",
+		Genre: l.Genres[0].ID})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("play = %d %s", res.StatusCode, body)
+	}
+	if answer := haDecode[struct{ Session sonosSessionView }](t, body); answer.Session.Files != 2 || answer.Session.Index != 0 {
+		t.Errorf("the session %+v", answer.Session)
+	}
+	if _, uri := sp.taken(); !strings.Contains(uri, "/music/Band/First/01%20One.mp3?go-fs-play=") {
+		t.Errorf("the speaker was told %q", uri)
+	}
+	if res, _ := haAsk(t, server, plain, http.MethodPost, "play", haBody{Rooms: []string{"Kitchen"}, Source: "music",
+		Genre: l.Albums[0].ID}); res.StatusCode != http.StatusNotFound {
+		t.Errorf("an album played as a genre = %d, want 404", res.StatusCode)
 	}
 }
 
