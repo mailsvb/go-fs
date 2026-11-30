@@ -502,8 +502,12 @@ func (q *haRequest) tracks() {
 		}
 		tracks = a.Tracks
 	default:
-		q.fail(http.StatusBadRequest, "Name an album or an artist.")
-		return
+		// every track of the library, by title, as the card lists them where
+		// it shows tracks alone
+		tracks = slices.Clone(l.Tracks)
+		slices.SortStableFunc(tracks, func(a, b *jellyfin.Track) int {
+			return strings.Compare(jellyfin.SortName(a.Name), jellyfin.SortName(b.Name))
+		})
 	}
 	views := make([]haTrackJSON, 0, len(tracks))
 	for _, t := range tracks {

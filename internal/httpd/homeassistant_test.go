@@ -164,6 +164,12 @@ func TestHomeAssistantBrowsesTheRepositories(t *testing.T) {
 	if len(tracks) != 3 || tracks[0].Name != "One" || !tracks[0].Playable || tracks[2].Playable {
 		t.Fatalf("tracks %s", body)
 	}
+	// without an album or an artist, every track of the library, by title
+	_, body = haAsk(t, server, plain, http.MethodGet, "tracks?source=music", nil)
+	all := haDecode[struct{ Tracks []haTrackJSON }](t, body).Tracks
+	if len(all) != 3 || all[0].Name != "One" || all[1].Name != "Three" || all[2].Name != "Two" || all[0].Album != "First" {
+		t.Fatalf("every track %s", body)
+	}
 	_, body = haAsk(t, server, plain, http.MethodGet, "search?q=on", nil)
 	if hits := haDecode[struct {
 		Stations []json.RawMessage

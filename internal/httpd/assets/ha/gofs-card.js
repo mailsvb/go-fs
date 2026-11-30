@@ -12,9 +12,16 @@
 //   search: false                      # optional, a search box on the tab of a repository
 //   default_speaker: Küche             # optional, the rooms to play on while nothing plays
 //   ignore_speakers: [Bad, "Sub*"]     # optional, rooms the card leaves out
+//   full_height: false                 # optional, fill the height the dashboard gives the card
+//   repositories:                      # optional, by the name or title of a repository
+//     music:
+//       browse: artist_album           # tracks, artist, album or artist_album
 //
 // default_speaker and ignore_speakers name rooms, a list or one name, and
-// take * for any characters and ? for one, whatever their case.
+// take * for any characters and ? for one, whatever their case. browse is
+// how a music library is shown: every track, its artists and their tracks,
+// its albums and their tracks, or its artists, their albums and the albums'
+// tracks, which is the default.
 //
 // Speakers controls one group of Sonos speakers, switched with the arrows
 // beside the cover, or by a swipe across it, where there are several: what
@@ -26,15 +33,15 @@
 // repository that sets homeAssistant has a tab of its own: a station, a
 // track, an album or an artist chosen plays on the rooms chosen at the top,
 // grouped for it, shown as tiles or as a list. The card is as high on every
-// tab as Speakers is, and what a repository holds scrolls within that
-// height. The line at the top shows what plays, and the title while nothing
+// tab as Speakers is, or as high as the dashboard lets it be with
+// full_height, and what a repository holds scrolls within that height. The line at the top shows what plays, and the title while nothing
 // does. The card speaks German where Home Assistant does, English otherwise.
 //
 // The token is part of the configuration of the dashboard, so whoever may
 // edit the dashboard sees it. Give the card a token of its own that sets
 // allowHomeAssistant and nothing else.
 
-const CARD_VERSION = "4";
+const CARD_VERSION = "5";
 
 // STRINGS are the words of the card, in English and German; {0} and {1}
 // stand for what is filled in.
@@ -59,6 +66,9 @@ const STRINGS = {
     edDefault: "Default speaker", edDefaultHelp: "Played on while nothing plays. * stands for any characters, ? for one.",
     edIgnore: "Ignore speakers", edIgnoreHelp: "Rooms the card leaves out, apart by commas. * and ? as above.",
     edSearch: "Show a search box on the tab of a repository",
+    edFullHeight: "Fill the height the dashboard gives the card",
+    edBrowse: "Show {0}", browseTracks: "Tracks", browseArtist: "By artist", browseAlbum: "By album",
+    browseArtistAlbum: "By artist and album",
   },
   de: {
     speakers: "Lautsprecher", music: "Musik", playOn: "Wiedergabe auf", refresh: "Erneut nach Lautsprechern suchen",
@@ -81,6 +91,9 @@ const STRINGS = {
     edDefault: "Standard-Lautsprecher", edDefaultHelp: "Spielt, solange nichts spielt. * steht für beliebige Zeichen, ? für eines.",
     edIgnore: "Lautsprecher ignorieren", edIgnoreHelp: "Räume, die die Karte auslässt, durch Kommas getrennt. * und ? wie oben.",
     edSearch: "Suchfeld auf dem Tab eines Repositorys zeigen",
+    edFullHeight: "Die Höhe füllen, die das Dashboard der Karte gibt",
+    edBrowse: "{0} zeigen", browseTracks: "Titel", browseArtist: "Nach Interpret", browseAlbum: "Nach Album",
+    browseArtistAlbum: "Nach Interpret und Album",
   },
 };
 
@@ -111,6 +124,19 @@ const names = (value) =>
   (Array.isArray(value) ? value : String(value ?? "").split(","))
     .map((name) => String(name ?? "").trim())
     .filter(Boolean);
+
+// BROWSE are the ways a music library is shown, the default first.
+const BROWSE = ["artist_album", "artist", "album", "tracks"];
+
+// browseMode is how the configuration shows a music library: by the id of the
+// repository, or else by its title, whatever its case.
+const browseMode = (config, source) => {
+  const repositories = (config && config.repositories) || {};
+  const key = Object.keys(repositories).find((k) => k === source.id) ||
+    Object.keys(repositories).find((k) => k.toLowerCase() === String(source.title || "").toLowerCase());
+  const want = key && repositories[key] ? String(repositories[key].browse || "").toLowerCase() : "";
+  return BROWSE.includes(want) ? want : BROWSE[0];
+};
 
 // matcher tells whether a room is one the names mean: a whole name, whatever
 // its case, where * stands for any characters and ? for one.
@@ -163,6 +189,11 @@ const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I
 const STYLE = `
 :host { display: block; }
 ha-card { overflow: hidden; }
+:host([full]) { height: 100%; min-height: 0; }
+ha-card.full { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+.full .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.full .stage-area { flex: 1; min-height: 0; }
+.full .speakers-panel { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: thin; }
 .head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; }
 .head h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.2em; font-weight: 500; color: var(--primary-text-color);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -339,7 +370,9 @@ class GofsCard extends HTMLElement {
     }
     const changed = !this._config || this._config.url !== config.url || this._config.token !== config.token;
     const viewChanged = !this._config || this._config.view !== config.view;
+    const modeChanged = !!this._source() && browseMode(this._config, this._source()) !== browseMode(config, this._source());
     this._config = config;
+    this.toggleAttribute("full", config.full_height === true);
     this._base = String(config.url).replace(/\/+$/, "");
     this._ignored = matcher(config.ignore_speakers);
     this._default = matcher(config.default_speaker);
@@ -357,6 +390,10 @@ class GofsCard extends HTMLElement {
     } else if (viewChanged) {
       this._viewChosen = false;
       this._chooseView();
+    } else if (modeChanged) {
+      // the library is shown otherwise from its top
+      this._browse.path = [];
+      this._items = null;
     }
     if (!this._config.search && this._query) {
       this._query = "";
@@ -624,7 +661,7 @@ class GofsCard extends HTMLElement {
     // card is as high on every tab: a repository scrolls within that height
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
-      <ha-card>
+      <ha-card class="${this._config.full_height === true ? "full" : ""}">
         <div class="head"><h1>${this._headHTML()}</h1>${layout}
           <button class="icon" data-do="refresh" title="${this._t("refresh")}">${icon("refresh")}</button></div>
         <div class="tabs" role="tablist">
@@ -917,13 +954,25 @@ class GofsCard extends HTMLElement {
         sub: this._t(a.albums === 1 ? "album" : "albums", a.albums),
       })));
     }
+    // where the albums are those of the whole library, each shows its artist
+    const mode = browseMode(this._config, b.source);
     if (items.albums) {
+      if (items.albums.length === 0 && !here) {
+        return `<p class="empty">${this._t("noLibrary")}</p>`;
+      }
       return crumbs + this._itemsHTML(items.albums.map((a) => ({
         attrs: `data-open="album" data-id="${esc(a.id)}" data-name="${esc(a.name)}"`,
-        art: this._cover(b.source.id, a.cover), icon: "music", label: a.name, sub: String(a.year || ""),
+        art: this._cover(b.source.id, a.cover), icon: "music", label: a.name,
+        sub: here ? String(a.year || "") : [a.artist, a.year].filter(Boolean).join(" · "),
       })));
     }
-    return crumbs + this._tracksHTML(b.source.id, items.tracks || []);
+    const tracks = items.tracks || [];
+    if (tracks.length === 0 && !here) {
+      return `<p class="empty">${this._t("noLibrary")}</p>`;
+    }
+    // the tracks of an artist or of the whole library span albums, so each
+    // shows its artist and album
+    return crumbs + this._tracksHTML(b.source.id, tracks, mode !== "artist_album" && (!here || here.kind === "artist"));
   }
 
   _tracksHTML(source, tracks, withAlbum) {
@@ -977,13 +1026,17 @@ class GofsCard extends HTMLElement {
     this._loading = place;
     const source = encodeURIComponent(b.source.id);
     const here = b.path[b.path.length - 1];
+    const mode = browseMode(this._config, b.source);
     let op;
     if (b.source.type === "radio") {
       op = `stations?source=${source}`;
     } else if (!here) {
-      op = `artists?source=${source}`;
+      // the top of the library: every track, its albums or its artists
+      op = mode === "tracks" ? `tracks?source=${source}` : mode === "album" ? `albums?source=${source}` : `artists?source=${source}`;
     } else if (here.kind === "artist") {
-      op = `albums?source=${source}&artist=${encodeURIComponent(here.id)}`;
+      // by artist alone, an artist opens on its tracks, else on its albums
+      op = mode === "artist" ? `tracks?source=${source}&artist=${encodeURIComponent(here.id)}`
+        : `albums?source=${source}&artist=${encodeURIComponent(here.id)}`;
     } else {
       op = `tracks?source=${source}&album=${encodeURIComponent(here.id)}`;
     }
@@ -1003,10 +1056,11 @@ class GofsCard extends HTMLElement {
     }
   }
 
-  // place names where the card browses, which an answer is kept for.
+  // place names where the card browses, and how it shows the library, which
+  // an answer is kept for.
   _place() {
     const b = this._browse;
-    return b ? b.source.id + "/" + b.path.map((p) => p.id).join("/") : "";
+    return b ? browseMode(this._config, b.source) + ":" + b.source.id + "/" + b.path.map((p) => p.id).join("/") : "";
   }
 
   _open_(kind, id, name) {
@@ -1259,6 +1313,8 @@ class GofsCardEditor extends HTMLElement {
         .gofs-editor input:not([type="checkbox"]), .gofs-editor select { font: inherit; padding: 8px; border-radius: 6px;
           border: 1px solid var(--divider-color); background: var(--card-background-color); color: var(--primary-text-color); }
         .gofs-editor small { color: var(--secondary-text-color); }
+        .gofs-browse { display: grid; gap: 12px; }
+        .gofs-browse:empty { display: none; }
       </style>
       <div class="gofs-editor">
         <label>${this._t("edUrl")}<input name="url" placeholder="https://files.example.com"></label>
@@ -1267,11 +1323,13 @@ class GofsCardEditor extends HTMLElement {
         <label>${this._t("edLanguage")}<select name="language"><option value="">${this._t("edAuto")}</option>
           <option value="en">English</option><option value="de">Deutsch</option></select></label>
         <label>${this._t("edOpens")}<select name="view"></select></label>
+        <div class="gofs-browse"></div>
         <label>${this._t("edDefault")}<input name="default_speaker" placeholder="Küche">
           <small>${this._t("edDefaultHelp")}</small></label>
         <label>${this._t("edIgnore")}<input name="ignore_speakers" placeholder="Bad, Sub*">
           <small>${this._t("edIgnoreHelp")}</small></label>
         <label class="check"><input name="search" type="checkbox"> ${this._t("edSearch")}</label>
+        <label class="check"><input name="full_height" type="checkbox"> ${this._t("edFullHeight")}</label>
       </div>`;
     this._fillViews();
     this.querySelectorAll("input, select").forEach((field) => {
@@ -1318,6 +1376,53 @@ class GofsCardEditor extends HTMLElement {
     }
     select.innerHTML = views.map((v) => `<option value="${esc(v.id)}">${esc(v.title)}</option>`).join("");
     select.value = want;
+    this._fillBrowse();
+  }
+
+  // fillBrowse asks, for each music library go-fs answered, how the card
+  // shows it, which is kept under repositories by the id of the repository.
+  _fillBrowse() {
+    const box = this.querySelector(".gofs-browse");
+    if (!box) {
+      return;
+    }
+    const libraries = (this._sources || []).filter((s) => s.type !== "radio");
+    const labels = { artist_album: "browseArtistAlbum", artist: "browseArtist", album: "browseAlbum", tracks: "browseTracks" };
+    box.innerHTML = libraries.map((s) => `<label>${esc(this._t("edBrowse", s.title))}<select data-browse="${esc(s.id)}">
+      ${BROWSE.map((m) => `<option value="${m}">${esc(this._t(labels[m]))}</option>`).join("")}</select></label>`).join("");
+    box.querySelectorAll("select[data-browse]").forEach((select) => {
+      const source = libraries.find((s) => s.id === select.dataset.browse);
+      select.value = browseMode(this._config, source);
+      select.addEventListener("change", () => {
+        const repositories = { ...(this._config.repositories || {}) };
+        // a title used as the key gives way to the id
+        let entry = { ...(repositories[source.id] || {}) };
+        Object.keys(repositories).forEach((k) => {
+          if (k !== source.id && k.toLowerCase() === String(source.title || "").toLowerCase()) {
+            entry = { ...repositories[k], ...entry };
+            delete repositories[k];
+          }
+        });
+        if (select.value === BROWSE[0]) {
+          delete entry.browse;
+        } else {
+          entry.browse = select.value;
+        }
+        if (Object.keys(entry).length > 0) {
+          repositories[source.id] = entry;
+        } else {
+          delete repositories[source.id];
+        }
+        const config = { ...this._config };
+        if (Object.keys(repositories).length > 0) {
+          config.repositories = repositories;
+        } else {
+          delete config.repositories;
+        }
+        this._config = config;
+        this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+      });
+    });
   }
 
   async _loadSources() {

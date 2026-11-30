@@ -37,13 +37,15 @@ does, and English otherwise; `language: de` or `en` sets it.
 - **A tab for each repository that sets `homeAssistant`**, named by its
   title. A radio repository shows its stations with their logos, and a music
   library its artists, their albums and the albums' tracks, with their
-  covers, each shown whole in its tile. The button beside the refresh
+  covers, each shown whole in its tile, or as `browse` sets for it (see
+  below). The button beside the refresh
   button at the top shows them as a list instead, or as tiles again; the
   browser keeps that choice. Without such a repository the card shows
   Speakers alone.
 
-  The card is as high on every tab as Speakers is; the stations, artists,
-  albums and tracks of a repository scroll within that height.
+  The card is as high on every tab as Speakers is, or with
+  `full_height: true` as high as the dashboard lets it be; the stations,
+  artists, albums and tracks of a repository scroll within that height.
 
   **Play on** at the top is a row of the rooms: pick one or several, and a
   station, a track, **Play album** or **Play all** of an artist plays on
@@ -131,14 +133,38 @@ it, and a new go-fs brings a new card with it.
    search: false         # optional: a search box on the tab of a repository
    default_speaker: Küche          # optional: the rooms picked while nothing plays
    ignore_speakers: [Bad, "Sub*"]  # optional: rooms the card leaves out
+   full_height: false   # optional: fill the height the dashboard gives the card
+   repositories:        # optional: settings of a repository, by its name or title
+     music:
+       browse: artist_album   # tracks, artist, album or artist_album
    ```
 
    `default_speaker` and `ignore_speakers` take one room or a list, and
    match the whole name of a room, whatever its case, with `*` for any
    characters and `?` for one: `K*` picks every room whose name starts with
    K, all of them together. An ignored room is shown neither under Speakers
-   nor in **Play on**, and a group of ignored rooms alone not at all. The
-   editor of the card asks for all of these.
+   nor in **Play on**, and a group of ignored rooms alone not at all.
+
+   `browse` is how a jellyfin or subsonic repository is shown:
+
+   | `browse` | First | Then |
+   | --- | --- | --- |
+   | `artist_album` (the default) | its artists | an artist's albums, and an album's tracks |
+   | `artist` | its artists | an artist's tracks, with **Play all** |
+   | `album` | all its albums, with their artists | an album's tracks, with **Play album** |
+   | `tracks` | every track, by title, with its artist and album | – |
+
+   A track plays with the rest of its album after it, whichever way it is
+   shown.
+
+   `full_height: true` stretches the card to the height the view of the
+   dashboard gives it, and the Speakers tab and what a repository holds
+   scroll within it. A panel view gives a card the height of the page, and
+   so does a cell of a [layout-card](https://github.com/thomasloven/lovelace-layout-card)
+   grid that is as high as the page (`layout: {height: 100%}` with a row of
+   `1fr`). A masonry or sidebar view gives a card no height of its own, so
+   there the card stays as it is: that is the layout of the dashboard, which
+   a card cannot change. The editor of the card asks for all of these.
 
 The card asks go-fs for the speakers every three seconds while it is in
 view. go-fs answers the card with `Cache-Control: no-cache`, so a new
@@ -183,7 +209,7 @@ images; a `POST` takes JSON, and an endpoint that changes something answers
 | `logo?source=&id=` | GET | the logo of a station |
 | `artists?source=` | GET | the artists of a music library |
 | `albums?source=[&artist=]` | GET | the albums of the library, or of an artist |
-| `tracks?source=&album=` or `&artist=` | GET | the tracks of an album or an artist, with `playable` |
+| `tracks?source=[&album=` or `&artist=]` | GET | the tracks of an album or an artist, or every track of the library by title, with `playable` |
 | `cover?source=&id=` | GET | the cover of an artist or an album |
 | `search?q=[&source=]` | GET | stations, artists, albums and tracks whose names hold `q`, at most 50 of each |
 | `speakers` | GET | the groups with their `state`, their rooms with their volume, the queue go-fs plays on each, its `art` (the `logo` of the station of a radio repository it plays, or the `cover` of the album of the queue go-fs plays there, as `source` and `id`), and every speaker found |
