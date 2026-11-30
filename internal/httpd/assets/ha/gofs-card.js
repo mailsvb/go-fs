@@ -13,35 +13,38 @@
 //   default_speaker: Küche             # optional, the rooms to play on while nothing plays
 //   ignore_speakers: [Bad, "Sub*"]     # optional, rooms the card leaves out
 //   full_height: false                 # optional, fill the height the dashboard gives the card
+//   background_cover: false            # optional, the cover of what plays behind Speakers
 //   repositories:                      # optional, by the name or title of a repository
 //     music:
-//       browse: artist_album           # tracks, artist, album or artist_album
+//       browse: artist_album           # tracks, artist, album, genre or artist_album
 //
 // default_speaker and ignore_speakers name rooms, a list or one name, and
 // take * for any characters and ? for one, whatever their case. browse is
 // how a music library is shown: every track, its artists and their tracks,
-// its albums and their tracks, or its artists, their albums and the albums'
-// tracks, which is the default.
+// its albums and their tracks, its genres and their tracks, or its artists,
+// their albums and the albums' tracks, which is the default.
 //
 // Speakers controls one group of Sonos speakers, switched with the arrows
 // beside the cover, or by a swipe across it, where there are several: what
 // it plays, with the logo or the cover, play and pause, the previous and the
 // next file of a queue go-fs plays, and a volume that sets every room of the
-// group to the same. Below it are all rooms, each
-// with its own volume and mute; ticking one has it join the group, and
-// unticking it has it leave. Each radio, jellyfin and subsonic
+// group to the same. With background_cover, the cover or the logo of what
+// it plays lies zoomed and blurred behind the whole card. Below it are all
+// rooms, each with its own volume and mute; ticking one has it join the
+// group, and unticking it has it leave. Each radio, jellyfin and subsonic
 // repository that sets homeAssistant has a tab of its own: a station, a
-// track, an album or an artist chosen plays on the rooms chosen at the top,
-// grouped for it, shown as tiles or as a list. The card is as high on every
-// tab as Speakers is, or as high as the dashboard lets it be with
-// full_height, and what a repository holds scrolls within that height. The line at the top shows what plays, and the title while nothing
-// does. The card speaks German where Home Assistant does, English otherwise.
+// track, an album, an artist or a genre chosen plays on the rooms chosen at
+// the top, grouped for it, shown as tiles or as a list, tracks too, with
+// their covers where they span albums. The card is as high on every tab as
+// Speakers is, or as high as the dashboard lets it be with full_height, and
+// what a repository holds scrolls within that height. The line at the top
+// shows what plays, and the title while nothing does. The card speaks German where Home Assistant does, English otherwise.
 //
 // The token is part of the configuration of the dashboard, so whoever may
 // edit the dashboard sees it. Give the card a token of its own that sets
 // allowHomeAssistant and nothing else.
 
-const CARD_VERSION = "5";
+const CARD_VERSION = "6";
 
 // STRINGS are the words of the card, in English and German; {0} and {1}
 // stand for what is filled in.
@@ -67,8 +70,10 @@ const STRINGS = {
     edIgnore: "Ignore speakers", edIgnoreHelp: "Rooms the card leaves out, apart by commas. * and ? as above.",
     edSearch: "Show a search box on the tab of a repository",
     edFullHeight: "Fill the height the dashboard gives the card",
+    edBackgroundCover: "Show the cover of what plays behind Speakers",
     edBrowse: "Show {0}", browseTracks: "Tracks", browseArtist: "By artist", browseAlbum: "By album",
-    browseArtistAlbum: "By artist and album",
+    browseArtistAlbum: "By artist and album", browseGenre: "By genre",
+    track: "{0} track", tracksCount: "{0} tracks", noGenres: "No track is tagged with a genre.",
   },
   de: {
     speakers: "Lautsprecher", music: "Musik", playOn: "Wiedergabe auf", refresh: "Erneut nach Lautsprechern suchen",
@@ -92,8 +97,10 @@ const STRINGS = {
     edIgnore: "Lautsprecher ignorieren", edIgnoreHelp: "Räume, die die Karte auslässt, durch Kommas getrennt. * und ? wie oben.",
     edSearch: "Suchfeld auf dem Tab eines Repositorys zeigen",
     edFullHeight: "Die Höhe füllen, die das Dashboard der Karte gibt",
+    edBackgroundCover: "Das Cover dessen, was spielt, hinter Lautsprecher zeigen",
     edBrowse: "{0} zeigen", browseTracks: "Titel", browseArtist: "Nach Interpret", browseAlbum: "Nach Album",
-    browseArtistAlbum: "Nach Interpret und Album",
+    browseArtistAlbum: "Nach Interpret und Album", browseGenre: "Nach Genre",
+    track: "{0} Titel", tracksCount: "{0} Titel", noGenres: "Kein Titel ist mit einem Genre getaggt.",
   },
 };
 
@@ -126,7 +133,7 @@ const names = (value) =>
     .filter(Boolean);
 
 // BROWSE are the ways a music library is shown, the default first.
-const BROWSE = ["artist_album", "artist", "album", "tracks"];
+const BROWSE = ["artist_album", "artist", "album", "genre", "tracks"];
 
 // browseMode is how the configuration shows a music library: by the id of the
 // repository, or else by its title, whatever its case.
@@ -188,7 +195,15 @@ const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${I
 
 const STYLE = `
 :host { display: block; }
-ha-card { overflow: hidden; }
+ha-card { overflow: hidden; position: relative; isolation: isolate; }
+.backdrop { position: absolute; inset: -15%; z-index: -2; pointer-events: none; background-size: cover; background-position: center;
+  filter: blur(32px) saturate(1.4); opacity: 0.6; }
+.backdrop.fresh { animation: gofs-fade 0.6s ease-out; }
+@keyframes gofs-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .backdrop.fresh { animation: none; } }
+.backdrop-shade { position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--card-background-color, #fff) 30%, transparent),
+    color-mix(in srgb, var(--card-background-color, #fff) 70%, transparent) 45%, var(--card-background-color, #fff) 90%); }
 :host([full]) { height: 100%; min-height: 0; }
 ha-card.full { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
 .full .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -307,6 +322,10 @@ select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid 
 .tile .sub { font-size: 0.75em; color: var(--secondary-text-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tile:hover .art, .tile:focus-visible .art { border-color: var(--primary-color); }
 .tile:focus-visible { outline: none; }
+.tile.off { cursor: default; opacity: 0.45; }
+.tile.off:hover .art { border-color: var(--divider-color); }
+.art.num { font-size: 1.6em; font-weight: 500; color: var(--secondary-text-color); }
+.crumbs .art { width: 40px; height: 40px; }
 .list { list-style: none; margin: 0; padding: 0; }
 .list li { display: flex; align-items: center; gap: 10px; padding: 6px 4px; min-height: 36px; border-radius: 6px; cursor: pointer; }
 .list li:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
@@ -662,6 +681,7 @@ class GofsCard extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <ha-card class="${this._config.full_height === true ? "full" : ""}">
+        ${this._backdropHTML()}
         <div class="head"><h1>${this._headHTML()}</h1>${layout}
           <button class="icon" data-do="refresh" title="${this._t("refresh")}">${icon("refresh")}</button></div>
         <div class="tabs" role="tablist">
@@ -766,6 +786,29 @@ class GofsCard extends HTMLElement {
     this._render();
   }
 
+  // artURL is the image of what a group plays, the logo of its station or
+  // the cover of its album; null while it has none or it has not arrived.
+  _artURL(g) {
+    if (!g || !g.art) {
+      return null;
+    }
+    const source = encodeURIComponent(g.art.source);
+    const id = encodeURIComponent(g.art.id);
+    return this._image(g.art.kind === "logo" ? `logo?source=${source}&id=${id}&v=${g.art.v || 0}` : `cover?source=${source}&id=${id}`);
+  }
+
+  // backdropHTML is the image of what the group Speakers controls plays,
+  // zoomed and blurred behind the whole card, with background_cover. It
+  // fades in only as it changes, not each time the card is drawn again.
+  _backdropHTML() {
+    const groups = this._sonos && !this._source() && this._config.background_cover === true ? this._shownGroups() : [];
+    const art = groups.length > 0 ? this._artURL(this._activeGroup()) : null;
+    const fresh = !!art && art !== this._backdropDrawn;
+    this._backdropDrawn = art;
+    return art ? `<div class="backdrop ${fresh ? "fresh" : ""}" style="background-image:url('${art}')" aria-hidden="true"></div>
+      <div class="backdrop-shade" aria-hidden="true"></div>` : "";
+  }
+
   _mainHTML(g, groups) {
     const st = g.state || {};
     const session = g.session && (g.session.state === "playing" || g.session.state === "paused") ? g.session : null;
@@ -774,9 +817,7 @@ class GofsCard extends HTMLElement {
     const title = now.title || (st.transport === "STOPPED" ? this._t("stopped") : "");
     const sub = now.sub;
     const progress = st.duration > 0 ? Math.min(100, (100 * st.position) / st.duration) : 0;
-    const art = g.art ? this._image(g.art.kind === "logo"
-      ? `logo?source=${encodeURIComponent(g.art.source)}&id=${encodeURIComponent(g.art.id)}&v=${g.art.v || 0}`
-      : `cover?source=${encodeURIComponent(g.art.source)}&id=${encodeURIComponent(g.art.id)}`) : null;
+    const art = this._artURL(g);
     const center = plays ? (g.station ? "stop" : "pause") : "resume";
     const volume = this._loudest(g);
     const name = this._groupName(g);
@@ -917,17 +958,27 @@ class GofsCard extends HTMLElement {
     };
   }
 
-  // itemsHTML shows stations, artists or albums as tiles or as a list, as
-  // chosen at the top: each with its attributes, its image or icon, its
-  // name and what is written under it.
+  // itemsHTML shows stations, artists, albums, genres or tracks as tiles or
+  // as a list, as chosen at the top: each with its attributes, its image or
+  // icon, or else its number, its name, what is written under it, and its
+  // length. One that is off is greyed out and does nothing.
   _itemsHTML(items) {
-    const art = (it) => it.art ? `<img class="art" src="${it.art}" alt="">` : `<div class="art">${icon(it.icon)}</div>`;
+    const pictured = (it) => !!(it.art || it.icon);
+    const art = (it) => it.art ? `<img class="art" src="${it.art}" alt="">`
+      : it.icon ? `<div class="art">${icon(it.icon)}</div>` : `<div class="art num">${esc(it.no)}</div>`;
+    const attrs = (it) => it.off ? `aria-disabled="true" title="${esc(this._t("notPlayable"))}"` : it.attrs;
     if (this._layout === "list") {
-      return `<ul class="list">${items.map((it) => `<li ${it.attrs}>${art(it)}
-        <span class="label">${esc(it.label)}${it.sub ? `<span class="sub">${esc(it.sub)}</span>` : ""}</span></li>`).join("")}</ul>`;
+      return `<ul class="list">${items.map((it) => `<li class="${it.off ? "off" : ""}" ${attrs(it)}>
+        ${pictured(it) ? art(it) : `<span class="no">${esc(it.no)}</span>`}
+        <span class="label">${esc(it.label)}${it.sub ? `<span class="sub">${esc(it.sub)}</span>` : ""}</span>
+        ${it.len ? `<span class="len">${esc(it.len)}</span>` : ""}</li>`).join("")}</ul>`;
     }
-    return `<div class="tiles">${items.map((it) => `<button class="tile" ${it.attrs}>${art(it)}
-      <span class="label">${esc(it.label)}</span>${it.sub !== undefined ? `<span class="sub">${esc(it.sub)}</span>` : ""}</button>`).join("")}</div>`;
+    // a tile without a line of its own under it shows the length there
+    return `<div class="tiles">${items.map((it) => {
+      const sub = it.sub !== undefined ? it.sub : it.len;
+      return `<button class="tile ${it.off ? "off" : ""}" ${attrs(it)}>${art(it)}
+        <span class="label">${esc(it.label)}</span>${sub !== undefined ? `<span class="sub">${esc(sub) || "&nbsp;"}</span>` : ""}</button>`;
+    }).join("")}</div>`;
   }
 
   _cover(source, id) {
@@ -937,13 +988,18 @@ class GofsCard extends HTMLElement {
   _libraryHTML() {
     const b = this._browse;
     const here = b.path[b.path.length - 1];
+    const items = this._items;
+    // an album shows its cover once, beside its name, and its tracks their
+    // numbers
+    const first = here && here.kind === "album" && items.tracks && items.tracks[0];
+    const cover = first ? this._cover(b.source.id, first.cover) : null;
     const crumbs = b.path.length > 0 ? `<div class="crumbs">
       <button class="icon" data-do="back" title="${this._t("back")}">${icon("back")}</button>
+      ${cover ? `<img class="art" src="${cover}" alt="">` : ""}
       <span class="here">${esc(here.name)}</span>
       ${here.kind === "album" ? `<button class="text" data-play="album" data-source="${esc(b.source.id)}" data-id="${esc(here.id)}">${this._t("playAlbum")}</button>` : ""}
-      ${here.kind === "artist" ? `<button class="text" data-play="artist" data-source="${esc(b.source.id)}" data-id="${esc(here.id)}">${this._t("playAll")}</button>` : ""}
+      ${here.kind === "artist" || here.kind === "genre" ? `<button class="text" data-play="${here.kind}" data-source="${esc(b.source.id)}" data-id="${esc(here.id)}">${this._t("playAll")}</button>` : ""}
     </div>` : "";
-    const items = this._items;
     if (items.artists) {
       if (items.artists.length === 0) {
         return `<p class="empty">${this._t("noLibrary")}</p>`;
@@ -954,8 +1010,17 @@ class GofsCard extends HTMLElement {
         sub: this._t(a.albums === 1 ? "album" : "albums", a.albums),
       })));
     }
+    if (items.genres) {
+      if (items.genres.length === 0) {
+        return `<p class="empty">${this._t("noGenres")}</p>`;
+      }
+      return this._itemsHTML(items.genres.map((g) => ({
+        attrs: `data-open="genre" data-id="${esc(g.id)}" data-name="${esc(g.name)}"`,
+        art: this._cover(b.source.id, g.cover), icon: "music", label: g.name,
+        sub: this._t(g.tracks === 1 ? "track" : "tracksCount", g.tracks),
+      })));
+    }
     // where the albums are those of the whole library, each shows its artist
-    const mode = browseMode(this._config, b.source);
     if (items.albums) {
       if (items.albums.length === 0 && !here) {
         return `<p class="empty">${this._t("noLibrary")}</p>`;
@@ -970,21 +1035,31 @@ class GofsCard extends HTMLElement {
     if (tracks.length === 0 && !here) {
       return `<p class="empty">${this._t("noLibrary")}</p>`;
     }
-    // the tracks of an artist or of the whole library span albums, so each
-    // shows its artist and album
-    return crumbs + this._tracksHTML(b.source.id, tracks, mode !== "artist_album" && (!here || here.kind === "artist"));
+    // the tracks of an artist, a genre or the whole library span albums, so
+    // each shows its cover, its artist and its album
+    return crumbs + this._tracksHTML(b.source.id, tracks, !here || here.kind !== "album");
   }
 
-  _tracksHTML(source, tracks, withAlbum) {
+  _tracksHTML(source, tracks, spans) {
     if (tracks.length === 0) {
       return `<p class="empty">${this._t("noTracks")}</p>`;
     }
-    return `<ul class="list">${tracks.map((t) => `
-      <li class="${t.playable ? "" : "off"}" ${t.playable ? `data-play="track" data-source="${esc(source)}" data-id="${esc(t.id)}"` : `title="${esc(this._t("notPlayable"))}"`}>
-        <span class="no">${withAlbum ? "" : esc(t.number || "")}</span>
-        <span class="label">${esc(t.name)}${withAlbum ? ` <span class="len">· ${esc(t.artist)} · ${esc(t.album)}</span>` : ""}</span>
-        <span class="len">${t.duration ? clock(t.duration) : ""}</span>
-      </li>`).join("")}</ul>`;
+    return this._itemsHTML(tracks.map((t) => this._trackItem(source, t, spans)));
+  }
+
+  // trackItem is a track as itemsHTML shows it: with its cover, its artist
+  // and its album where tracks span albums, or else with its number.
+  _trackItem(source, t, spans) {
+    return {
+      attrs: `data-play="track" data-source="${esc(source)}" data-id="${esc(t.id)}" title="${esc(t.name)}"`,
+      off: !t.playable,
+      art: spans ? this._cover(source, t.cover) : null,
+      icon: spans ? "music" : "",
+      no: t.number || "",
+      label: t.name,
+      sub: spans ? [t.artist, t.album].filter(Boolean).join(" · ") : undefined,
+      len: t.duration ? clock(t.duration) : "",
+    };
   }
 
   _searchHTML() {
@@ -999,18 +1074,23 @@ class GofsCard extends HTMLElement {
     if (r.stations.length > 0) {
       html += `<h2>${this._t("stations")}</h2>` + this._itemsHTML(r.stations.map((s) => this._stationItem(s.source, s)));
     }
+    // an artist or an album found plays at once
     if (r.artists.length > 0) {
-      html += `<h2>${this._t("artists")}</h2><ul class="list">${r.artists.map((h) =>
-        `<li data-play="artist" data-source="${esc(h.source)}" data-id="${esc(h.item.id)}"><span class="label">${esc(h.item.name)}</span>
-         <span class="len">${esc(this._t(h.item.albums === 1 ? "album" : "albums", h.item.albums))}</span></li>`).join("")}</ul>`;
+      html += `<h2>${this._t("artists")}</h2>` + this._itemsHTML(r.artists.map((h) => ({
+        attrs: `data-play="artist" data-source="${esc(h.source)}" data-id="${esc(h.item.id)}" title="${esc(h.item.name)}"`,
+        art: this._cover(h.source, h.item.cover), icon: "music", label: h.item.name,
+        sub: this._t(h.item.albums === 1 ? "album" : "albums", h.item.albums),
+      })));
     }
     if (r.albums.length > 0) {
-      html += `<h2>${this._t("albumsHeading")}</h2><ul class="list">${r.albums.map((h) =>
-        `<li data-play="album" data-source="${esc(h.source)}" data-id="${esc(h.item.id)}"><span class="label">${esc(h.item.name)}</span>
-         <span class="len">${esc(h.item.artist)}</span></li>`).join("")}</ul>`;
+      html += `<h2>${this._t("albumsHeading")}</h2>` + this._itemsHTML(r.albums.map((h) => ({
+        attrs: `data-play="album" data-source="${esc(h.source)}" data-id="${esc(h.item.id)}" title="${esc(h.item.name)}"`,
+        art: this._cover(h.source, h.item.cover), icon: "music", label: h.item.name,
+        sub: [h.item.artist, h.item.year].filter(Boolean).join(" · "),
+      })));
     }
     if (r.tracks.length > 0) {
-      html += `<h2>${this._t("tracks")}</h2>` + r.tracks.map((h) => this._tracksHTML(h.source, [h.item], true)).join("");
+      html += `<h2>${this._t("tracks")}</h2>` + this._itemsHTML(r.tracks.map((h) => this._trackItem(h.source, h.item, true)));
     }
     return html || `<p class="empty">${this._t("nothingFound")}</p>`;
   }
@@ -1031,12 +1111,17 @@ class GofsCard extends HTMLElement {
     if (b.source.type === "radio") {
       op = `stations?source=${source}`;
     } else if (!here) {
-      // the top of the library: every track, its albums or its artists
-      op = mode === "tracks" ? `tracks?source=${source}` : mode === "album" ? `albums?source=${source}` : `artists?source=${source}`;
+      // the top of the library: every track, its albums, its genres or its
+      // artists
+      op = mode === "tracks" ? `tracks?source=${source}` : mode === "album" ? `albums?source=${source}`
+        : mode === "genre" ? `genres?source=${source}` : `artists?source=${source}`;
     } else if (here.kind === "artist") {
       // by artist alone, an artist opens on its tracks, else on its albums
       op = mode === "artist" ? `tracks?source=${source}&artist=${encodeURIComponent(here.id)}`
         : `albums?source=${source}&artist=${encodeURIComponent(here.id)}`;
+    } else if (here.kind === "genre") {
+      // a genre opens on its tracks, and nothing below them
+      op = `tracks?source=${source}&genre=${encodeURIComponent(here.id)}`;
     } else {
       op = `tracks?source=${source}&album=${encodeURIComponent(here.id)}`;
     }
@@ -1330,6 +1415,7 @@ class GofsCardEditor extends HTMLElement {
           <small>${this._t("edIgnoreHelp")}</small></label>
         <label class="check"><input name="search" type="checkbox"> ${this._t("edSearch")}</label>
         <label class="check"><input name="full_height" type="checkbox"> ${this._t("edFullHeight")}</label>
+        <label class="check"><input name="background_cover" type="checkbox"> ${this._t("edBackgroundCover")}</label>
       </div>`;
     this._fillViews();
     this.querySelectorAll("input, select").forEach((field) => {
@@ -1387,7 +1473,8 @@ class GofsCardEditor extends HTMLElement {
       return;
     }
     const libraries = (this._sources || []).filter((s) => s.type !== "radio");
-    const labels = { artist_album: "browseArtistAlbum", artist: "browseArtist", album: "browseAlbum", tracks: "browseTracks" };
+    const labels = { artist_album: "browseArtistAlbum", artist: "browseArtist", album: "browseAlbum", genre: "browseGenre",
+      tracks: "browseTracks" };
     box.innerHTML = libraries.map((s) => `<label>${esc(this._t("edBrowse", s.title))}<select data-browse="${esc(s.id)}">
       ${BROWSE.map((m) => `<option value="${m}">${esc(this._t(labels[m]))}</option>`).join("")}</select></label>`).join("");
     box.querySelectorAll("select[data-browse]").forEach((select) => {

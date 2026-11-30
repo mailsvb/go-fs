@@ -29,6 +29,10 @@ does, and English otherwise; `language: de` or `en` sets it.
   unticking one has it leave and play on its own. The bar of the room that
   leads the group is orange.
 
+  With `background_cover: true`, the cover or the logo of what the group
+  plays lies behind the whole card on this tab, zoomed, blurred and fading
+  into the colour of the card towards the rooms.
+
   The volume of the group shows the loudest of its rooms. Moving it, or
   volume − and +, sets every room of the group to that volume; − and + go
   to the next even volume, so 11 goes to 10 or 12, and 12 to 10 or 14. Moving the
@@ -40,7 +44,10 @@ does, and English otherwise; `language: de` or `en` sets it.
   covers, each shown whole in its tile, or as `browse` sets for it (see
   below). The button beside the refresh
   button at the top shows them as a list instead, or as tiles again; the
-  browser keeps that choice. Without such a repository the card shows
+  browser keeps that choice. Tracks follow it too: where they span albums,
+  as every track of the library, of an artist or of a genre does, each shows
+  the cover of its album with its artist and album; the tracks of one album
+  show their numbers, and the cover once, beside the name of the album. Without such a repository the card shows
   Speakers alone.
 
   The card is as high on every tab as Speakers is, or with
@@ -134,9 +141,10 @@ it, and a new go-fs brings a new card with it.
    default_speaker: Küche          # optional: the rooms picked while nothing plays
    ignore_speakers: [Bad, "Sub*"]  # optional: rooms the card leaves out
    full_height: false   # optional: fill the height the dashboard gives the card
+   background_cover: false  # optional: the cover of what plays behind Speakers
    repositories:        # optional: settings of a repository, by its name or title
      music:
-       browse: artist_album   # tracks, artist, album or artist_album
+       browse: artist_album   # tracks, artist, album, genre or artist_album
    ```
 
    `default_speaker` and `ignore_speakers` take one room or a list, and
@@ -152,6 +160,7 @@ it, and a new go-fs brings a new card with it.
    | `artist_album` (the default) | its artists | an artist's albums, and an album's tracks |
    | `artist` | its artists | an artist's tracks, with **Play all** |
    | `album` | all its albums, with their artists | an album's tracks, with **Play album** |
+   | `genre` | the genres its tracks are tagged with | a genre's tracks, with **Play all** |
    | `tracks` | every track, by title, with its artist and album | – |
 
    A track plays with the rest of its album after it, whichever way it is
@@ -184,8 +193,8 @@ leaks.
   as the Sonos app tells its own stations. go-fs never connects to a
   station. What the station says plays now is shown under its name.
 - **A track** plays with the rest of its album after it, **Play album** plays
-  the album from its first track, and **Play all** every track of the artist,
-  album by album. The speaker fetches each file from go-fs by a link that
+  the album from its first track, and **Play all** every track of the artist
+  or of the genre, album by album. The speaker fetches each file from go-fs by a link that
   needs no login, as [Play on Sonos](BROWSER.md#playing-on-sonos) hands it
   one, and go-fs tells it the next file once one ends. Files a Sonos speaker
   does not play, such as `.opus` or `.wma`, are greyed out and left out of a
@@ -209,12 +218,13 @@ images; a `POST` takes JSON, and an endpoint that changes something answers
 | `logo?source=&id=` | GET | the logo of a station |
 | `artists?source=` | GET | the artists of a music library |
 | `albums?source=[&artist=]` | GET | the albums of the library, or of an artist |
-| `tracks?source=[&album=` or `&artist=]` | GET | the tracks of an album or an artist, or every track of the library by title, with `playable` |
-| `cover?source=&id=` | GET | the cover of an artist or an album |
+| `genres?source=` | GET | the genres of a music library, with how many `albums` and `tracks` each has |
+| `tracks?source=[&album=`, `&artist=` or `&genre=]` | GET | the tracks of an album, an artist or a genre, or every track of the library by title, with `playable` |
+| `cover?source=&id=` | GET | the cover of an artist, an album or a genre |
 | `search?q=[&source=]` | GET | stations, artists, albums and tracks whose names hold `q`, at most 50 of each |
 | `speakers` | GET | the groups with their `state`, their rooms with their volume, the queue go-fs plays on each, its `art` (the `logo` of the station of a radio repository it plays, or the `cover` of the album of the queue go-fs plays there, as `source` and `id`), and every speaker found |
 | `refresh` | POST | searches for the speakers at once, and answers as `speakers` |
-| `play` | POST | plays on `group` (and the groups of `join`), or on `rooms`: `source` and one of `station`, `track`, `album`, `artist`, with `index` and `volume` optional |
+| `play` | POST | plays on `group` (and the groups of `join`), or on `rooms`: `source` and one of `station`, `track`, `album`, `artist`, `genre`, with `index` and `volume` optional |
 | `pause`, `resume`, `stop` | POST | `{"group": "…"}` |
 | `next`, `previous` | POST | the next or the previous file of the queue go-fs plays on `group`; `409` where it plays none |
 | `volume`, `mute`, `seek` | POST | the volume (0 to 100), the mute (`muted`) or the position (`position`, seconds) of `group` |
