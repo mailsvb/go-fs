@@ -134,6 +134,11 @@ func TestConditionalPutIfMatch(t *testing.T) {
 	server.write(t, "private/a.txt", "one")
 	touch(t, server, "private/a.txt", time.Now().Add(-time.Hour))
 	old := etagOfPath(t, server, "/private/a.txt")
+	original, err := os.Stat(server.base + "/private/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalMode := original.Mode().Perm()
 
 	res := putIf(t, server, "/private/a.txt", "two!", map[string]string{"If-Match": old})
 	if res.StatusCode != http.StatusOK {
@@ -149,8 +154,13 @@ func TestConditionalPutIfMatch(t *testing.T) {
 	if res.Header.Get("Last-Modified") == "" {
 		t.Error("the PUT has no Last-Modified")
 	}
-	if info, err := os.Stat(server.base + "/private/a.txt"); err != nil || info.Mode().Perm() != 0o644 {
-		t.Errorf("the replaced file has mode %v (%v), want 0644", info.Mode().Perm(), err)
+	// the replaced file keeps the mode of the one it replaced, not that of
+	// the private staging file; compared with the original rather than with
+	// 0644, since Windows reports every writable file as 0666
+	if info, err := os.Stat(server.base + "/private/a.txt"); err != nil {
+		t.Error(err)
+	} else if info.Mode().Perm() != originalMode {
+		t.Errorf("the replaced file has mode %v, the original had %v", info.Mode().Perm(), originalMode)
 	}
 
 	// the version it was changed from is no longer there to match
