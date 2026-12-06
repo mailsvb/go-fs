@@ -12,7 +12,9 @@ HTTP server serves to its admins.
 
 - **One tree, every client.** FTP, SFTP, HTTP, WebDAV, S3 and TFTP all see the
   same files. An account is set up once, with one password, and lists the
-  protocols it may use.
+  protocols it may use. Writes over HTTP and S3 can be made conditional
+  on an ETag and replace the file atomically, so programs that keep one file
+  in step cannot overwrite each other.
 - **Change it live.** Edit the file or use the admin page. Accounts, rights
   and limits change on the running servers, and a download in progress
   finishes.

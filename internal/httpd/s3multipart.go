@@ -360,7 +360,7 @@ func (s *Server) s3CompleteUpload(q *s3Request, obj s3Object, id string) {
 		q.fail(errInternal)
 		return
 	}
-	replaced, failure := s.placeS3File(q, obj, joined.Name())
+	replaced, failure := s.placeS3File(q, obj, joined.Name(), false)
 	if failure != nil {
 		q.fail(failure)
 		return

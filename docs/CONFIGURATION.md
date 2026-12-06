@@ -39,7 +39,7 @@ which go-fs keeps for itself (see [The folder `/.go-fs`](BROWSER.md#the-folder-g
 and which no sync, repository or account folder may be in. `general.baseFolderRegistry` is the
 folder of the [container registry](REGISTRY.md#container-registry), which is off while it
 is empty. `general.baseFolderTemp` is where an upload to the HTTP server is
-staged until it is whole — a chunked upload, an S3 object, a WebDAV file or a
+staged until it is whole — a chunked upload, a conditional `PUT`, an S3 object, a WebDAV file or a
 fetch — and a `go-fs-uploads` folder under the OS's temp directory while it is
 empty; it must not overlap either of the other two or an account's folder,
 and belongs on the same filesystem as `general.baseFolderFiles` so finishing

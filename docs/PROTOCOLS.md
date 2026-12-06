@@ -243,6 +243,52 @@ The credential check takes the same time whichever name is sent: the name and
 the password are compared for every account, so an account that exists is
 refused no faster than one that does not.
 
+### Conditional writes
+
+Every file a `GET` or `HEAD` serves carries an `ETag`, derived from its size
+and modification time, and every `PUT` that stores a whole file answers with
+the `ETag` and `Last-Modified` of what it left. A client that sends the `ETag`
+back in `If-None-Match` gets `304 Not Modified` when the file is unchanged.
+
+A `PUT` with `If-Match` or `If-None-Match` is a **compare-and-swap**, which is
+what a program that keeps one file in step between several machines needs:
+
+| Header | Stores the file when | Otherwise |
+| --- | --- | --- |
+| `If-Match: "<etag>"` | the file exists and its `ETag` is the one given (one of a list) | `412` |
+| `If-Match: *` | the file exists | `412` |
+| `If-None-Match: *` | there is no file of that name | `412` |
+| `If-None-Match: "<etag>"` | there is no file, or its `ETag` is another one | `412` |
+
+```sh
+# create it only if nobody has
+curl -H "Authorization: Bearer gofs_…" -H 'If-None-Match: *' -T state.bin https://host:8443/sync/state.bin
+# replace it only if it is still the version read before
+curl -H "Authorization: Bearer gofs_…" -H 'If-Match: "3f2a…-1"' -T state.bin https://host:8443/sync/state.bin
+```
+
+The condition is checked when the request arrives, so a client that lost the
+race is told before it sends the body. The body is then written to a file of
+its own in `general.baseFolderTemp`, the condition is checked again under the
+lock of that file, and only then is the new file renamed onto the name. Two
+writers holding the same `ETag` cannot both win: one gets `200`, the other
+`412`, and the file is the winner's. A reader sees the old file or the new one,
+never part of either. A conditional `PUT` answers `201` when it created the
+file and `200` when it replaced one, with the new `ETag` either way. The rename
+is atomic only when `general.baseFolderTemp` is on the same filesystem as
+`general.baseFolderFiles`; on another one the file is copied into place.
+
+The conditions come on top of the rights, never instead of them: replacing a
+file still needs `allowUserFileOverwrite` and creating one
+`allowUserFileCreate`, and a bearer token still reaches only its `paths`.
+`maxUploadSize` and multipart bodies apply as to any `PUT`. A `PUT` without
+these headers writes the file in place, as before. `If-Unmodified-Since`, which
+the editor of the document viewer sends, is still honoured, to the second.
+
+The `ETag` changes whenever the size or the modification time does. On a
+filesystem that keeps modification times to the second, two writes of the same
+size within one second leave the same `ETag`.
+
 ### Mounting as a drive (WebDAV)
 
 With `webdav = true` the HTTP server also answers WebDAV (RFC 4918, class 1
@@ -506,6 +552,9 @@ not taken for an S3 request at all.
   `"…-1"`, so that clients do not take it for an MD5. The ETag of an upload is
   the MD5 of what arrived, and the ETag of a completed multipart upload is
   S3's own form for one.
+  `PutObject` honours `If-Match` and `If-None-Match` against that ETag, and
+  checks them again under the object's lock before the upload replaces it, so
+  of two conditional writers only one wins.
 - **Listing without a delimiter.** This reads every folder below the prefix
   and sorts the result, so on a very large tree it is slow.
 - **The password is the secret key.** Changing it breaks every client
@@ -539,7 +588,9 @@ point out of the base folder.
 `application/octet-stream` (or no `Content-Type`, as `curl -T` sends) and multipart uploads, `DELETE` for a file or an
 empty folder, Basic (RFC 7617) and Digest (RFC 7616, with the RFC 2069 form)
 authentication, bearer tokens (RFC 6750) for scripts, browser login with a signed session token (JWT, RFC 7519), and
-the `dls_directory_reader` listing endpoint. Downloads answer range requests, so a large one can be resumed.
+the `dls_directory_reader` listing endpoint. Downloads answer range requests, so a large one can be resumed,
+and carry an `ETag`; `If-Match` and `If-None-Match` (RFC 9110) make a `PUT` an atomic
+[conditional write](#conditional-writes).
 The OSEM directory scanner (the HTTPS storage provider) posts to `dls_directory_reader.php` and `.asp` with its fixed
 credentials in the form (`PHP_DLS_USER`, `PHP_DLS_PW`) instead of an `Authorization` header, as the original
 scripts expected. A POST that carries them needs what browsing the listed folder with `GET` needs, though every

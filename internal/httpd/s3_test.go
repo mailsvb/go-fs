@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -766,6 +768,46 @@ func TestS3ConditionalWrite(t *testing.T) {
 	}
 	if server.read(t, "main/taken.txt") != "first" {
 		t.Error("the file was replaced")
+	}
+}
+
+// Writers that all create the same key on the condition that there is none:
+// the condition is checked again under the lock, so only one of them does.
+func TestS3ConcurrentConditionalWritesOnlyOneWins(t *testing.T) {
+	server := newS3Server(t, nil)
+	client := server.s3Client("john", "doe")
+	const writers = 8
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make([]error, writers)
+	for i := range writers {
+		wg.Go(func() {
+			<-start
+			_, errs[i] = client.PutObject(context.Background(), &s3.PutObjectInput{
+				Bucket: aws.String("main"), Key: aws.String("once.txt"),
+				Body: strings.NewReader(fmt.Sprintf("writer %d", i)), IfNoneMatch: aws.String("*")})
+		})
+	}
+	close(start)
+	wg.Wait()
+	winner := -1
+	for i, err := range errs {
+		if err == nil {
+			if winner >= 0 {
+				t.Errorf("writers %d and %d both won", winner, i)
+			}
+			winner = i
+			continue
+		}
+		if code := errorCode(t, err); code != "PreconditionFailed" {
+			t.Errorf("writer %d failed with %s", i, code)
+		}
+	}
+	if winner < 0 {
+		t.Fatal("no writer won")
+	}
+	if got, want := server.read(t, "main/once.txt"), fmt.Sprintf("writer %d", winner); got != want {
+		t.Errorf("the object holds %q, the winner wrote %q", got, want)
 	}
 }
 

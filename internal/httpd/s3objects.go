@@ -113,7 +113,7 @@ func (s *Server) s3PutObject(q *s3Request, obj s3Object) {
 	}
 	defer func() { _ = logging.Remove(s.log, staged) }()
 
-	replaced, failure := s.placeS3File(q, obj, staged)
+	replaced, failure := s.placeS3File(q, obj, staged, true)
 	if failure != nil {
 		q.fail(failure)
 		return
@@ -215,8 +215,11 @@ func (s *Server) stageS3Body(q *s3Request, body *s3Body, folder string) (string,
 // placeS3File moves a staged file onto the file a key names, and reports
 // whether it replaced one. The right to create or to replace was checked when
 // the request came in; it is checked again under the lock, for a name that was
-// taken or freed while the body was arriving.
-func (s *Server) placeS3File(q *s3Request, obj s3Object, staged string) (bool, *s3Error) {
+// taken or freed while the body was arriving. With conditions the request's
+// If-Match and If-None-Match are checked again there too, against the object
+// as it is now: two conditional writers that both passed the check made when
+// they came in cannot then both replace it.
+func (s *Server) placeS3File(q *s3Request, obj s3Object, staged string, conditions bool) (bool, *s3Error) {
 	lock := s.uploadLock(obj.target.Path)
 	lock.Lock()
 	defer lock.Unlock()
@@ -224,6 +227,11 @@ func (s *Server) placeS3File(q *s3Request, obj s3Object, staged string) (bool, *
 	exists := err == nil
 	if exists && info.IsDir() {
 		return false, errFolderInTheWay
+	}
+	if conditions {
+		if failure := checkWriteConditions(q.r, info, exists); failure != nil {
+			return false, failure
+		}
 	}
 	act := actCreate
 	if exists {
@@ -424,7 +432,7 @@ func (s *Server) s3CopyObject(q *s3Request, obj s3Object, header string) {
 		return
 	}
 	defer func() { _ = logging.Remove(s.log, staged) }()
-	replaced, failure := s.placeS3File(q, obj, staged)
+	replaced, failure := s.placeS3File(q, obj, staged, false)
 	if failure != nil {
 		q.fail(failure)
 		return

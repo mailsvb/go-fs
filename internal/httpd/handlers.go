@@ -131,7 +131,10 @@ func (s *Server) handleGet(set *settings, w http.ResponseWriter, r *http.Request
 		event = "http view"
 	}
 	// ServeContent adds Content-Length and, unlike the Node implementation,
-	// answers a range request, so a large download can be resumed
+	// answers a range request, so a large download can be resumed. With the
+	// ETag set it also answers If-None-Match with 304 and If-Match with 412,
+	// and an If-Range names the version a resumed download continues.
+	w.Header().Set("ETag", syntheticETag(info))
 	started := time.Now()
 	http.ServeContent(w, r, name, info.ModTime(), file)
 
@@ -189,13 +192,28 @@ const viewPolicy = "sandbox; default-src 'none'"
 // replace what is there; without it a name that is taken is refused, as in the
 // Node implementation. The file is opened so that the two cannot be confused: a
 // create fails on a name taken since the check, rather than truncating it.
+//
+// A PUT that carries If-Match or If-None-Match is a compare-and-swap: the
+// condition is checked against the ETag of the file there now, the body is
+// staged beside the served tree, and the condition is checked again under the
+// file's upload lock right before the staged file is renamed onto the name.
+// Two such writers holding the same ETag cannot both win, and a reader sees
+// the old file or the new one, never half of one. storeConditional does that.
 func (s *Server) handlePut(set *settings, w http.ResponseWriter, r *http.Request,
 	target vfs.Target, user *account, replace bool) {
 	if rangeHeader := r.Header.Get("Content-Range"); rangeHeader != "" {
 		s.handleChunkedPut(set, w, r, target, user, rangeHeader, replace)
 		return
 	}
+	conditional := hasWriteConditions(r)
 	info, statErr := logging.Stat(s.logFor(r), target.Path)
+	if conditional && !writeConditionsHold(r, existing(info, statErr)) {
+		// checked before the body is read, so a client that lost the race
+		// does not send the whole file for nothing
+		s.logFor(r).Debug("http upload refused, a precondition failed", "file", target.Virtual)
+		http.Error(w, "Precondition Failed", http.StatusPreconditionFailed)
+		return
+	}
 	if statErr == nil && (!replace || !info.Mode().IsRegular()) {
 		// the original falls through to its not-found handler here
 		s.logFor(r).Debug("http upload refused, the name is taken", "file", target.Virtual)
@@ -297,6 +315,10 @@ func (s *Server) handlePut(set *settings, w http.ResponseWriter, r *http.Request
 		// one byte past the limit is enough to know it was passed
 		body = io.LimitReader(body, set.cfg.MaxUploadSize+1)
 	}
+	if conditional {
+		s.storeConditional(set, w, r, target, user, body, limited, replace)
+		return
+	}
 	started := time.Now()
 	written, err := s.store(target.Path, body, replace)
 	if errors.Is(err, os.ErrExist) {
@@ -313,34 +335,192 @@ func (s *Server) handlePut(set *settings, w http.ResponseWriter, r *http.Request
 	if err != nil {
 		// nothing half written is left behind, whatever went wrong
 		_ = logging.Remove(s.logFor(r), target.Path)
-		if tooLarge(err) || limited.hit() {
-			s.tooLarge(set, w, target)
-			return
-		}
-		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || isClientGone(err) {
-			// the client went away halfway, which is its doing and no fault
-			// of the server: an info record, with what had arrived by then
-			s.logFor(r).Info("http upload failed", "user", nameOf(user), "file", target.Virtual,
-				"bytes", written, "address", clientAddress(set, r),
-				"took", time.Since(started).Round(time.Millisecond), "error", err)
-			http.Error(w, "Server Error", http.StatusInternalServerError)
-			return
-		}
-		s.logFor(r).Error("http upload failed", "user", nameOf(user), "file", target.Virtual,
-			"bytes", written, "address", clientAddress(set, r), "error", err)
-		http.Error(w, "Server Error", http.StatusInternalServerError)
+		s.uploadFailed(set, w, r, target, user, limited, written, started, err)
 		return
 	}
 
 	s.logFor(r).Info("http upload", "user", nameOf(user), "file", target.Virtual,
 		"bytes", written, "replaced", replace, "address", clientAddress(set, r),
 		"took", time.Since(started).Round(time.Millisecond))
-	// the time of what was written, which a client that saves again names
-	// as the version it is changing
+	// the version of what was written, which a client that saves again names
+	// as the one it is changing
 	if stored, err := logging.Stat(s.logFor(r), target.Path); err == nil {
-		w.Header().Set("Last-Modified", stored.ModTime().UTC().Format(http.TimeFormat))
+		versionHeaders(w, stored)
 	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// uploadFailed answers an upload whose body could not be stored, once the
+// caller has removed what was written of it.
+func (s *Server) uploadFailed(set *settings, w http.ResponseWriter, r *http.Request,
+	target vfs.Target, user *account, limited *limitedBody, written int64, started time.Time, err error) {
+	if tooLarge(err) || limited.hit() {
+		s.tooLarge(set, w, target)
+		return
+	}
+	if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) || isClientGone(err) {
+		// the client went away halfway, which is its doing and no fault
+		// of the server: an info record, with what had arrived by then
+		s.logFor(r).Info("http upload failed", "user", nameOf(user), "file", target.Virtual,
+			"bytes", written, "address", clientAddress(set, r),
+			"took", time.Since(started).Round(time.Millisecond), "error", err)
+		http.Error(w, "Server Error", http.StatusInternalServerError)
+		return
+	}
+	s.logFor(r).Error("http upload failed", "user", nameOf(user), "file", target.Virtual,
+		"bytes", written, "address", clientAddress(set, r), "error", err)
+	http.Error(w, "Server Error", http.StatusInternalServerError)
+}
+
+// versionHeaders names the version of a file a write left: its ETag, which a
+// conditional PUT names as the version it replaces, and its time, which an
+// If-Unmodified-Since does.
+func versionHeaders(w http.ResponseWriter, info os.FileInfo) {
+	w.Header().Set("ETag", syntheticETag(info))
+	w.Header().Set("Last-Modified", info.ModTime().UTC().Format(http.TimeFormat))
+}
+
+// storeConditional is the rest of a PUT that carries If-Match or
+// If-None-Match, once the condition held for the file as it was when the
+// request came in and the body is ready to be read. The body is written to a
+// file of its own in the staging folder; under the upload lock of the target
+// the condition is checked again, against the file there now, and only then
+// is the staged file renamed onto the name. A writer that lost the race in
+// the meantime gets 412 and the file it raced stays as the winner left it.
+//
+// The rename is atomic when the staging folder is on the filesystem of the
+// served tree, as general.baseFolderTemp is documented to be; on another one
+// it falls back to a copy, which is not.
+func (s *Server) storeConditional(set *settings, w http.ResponseWriter, r *http.Request,
+	target vfs.Target, user *account, body io.Reader, limited *limitedBody, replace bool) {
+	log := s.logFor(r)
+	folder := stagingFolder(set)
+	if err := logging.MkdirAll(log, folder, 0o700); err != nil {
+		log.Error("http cannot create the upload staging folder", "error", err)
+		http.Error(w, "Server Error", http.StatusInternalServerError)
+		return
+	}
+	file, err := logging.CreateTemp(log, folder, "put-*.part")
+	if err != nil {
+		log.Error("http cannot create a staging file", "error", err)
+		http.Error(w, "Server Error", http.StatusInternalServerError)
+		return
+	}
+	staged := file.Name()
+	// gone already once it was renamed onto the target
+	defer func() { _ = logging.Remove(log, staged) }()
+
+	started := time.Now()
+	written, err := io.Copy(file, body)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil && set.cfg.MaxUploadSize > 0 && written > set.cfg.MaxUploadSize {
+		s.tooLarge(set, w, target)
+		return
+	}
+	if err != nil {
+		s.uploadFailed(set, w, r, target, user, limited, written, started, err)
+		return
+	}
+
+	lock := s.uploadLock(target.Path)
+	lock.Lock()
+	defer lock.Unlock()
+	info, statErr := logging.Stat(log, target.Path)
+	current := existing(info, statErr)
+	if !writeConditionsHold(r, current) {
+		log.Debug("http upload refused, the file changed while the body was arriving",
+			"file", target.Virtual)
+		http.Error(w, "Precondition Failed", http.StatusPreconditionFailed)
+		return
+	}
+	if current != nil && (!replace || !current.Mode().IsRegular()) {
+		// taken since the dispatch checked the right to create it
+		log.Debug("http upload refused, the name is taken", "file", target.Virtual)
+		http.NotFound(w, r)
+		return
+	}
+	// the staging file is private to the server; what replaces a file keeps
+	// that file's mode, as a PUT that writes over it in place does
+	mode := os.FileMode(0o644)
+	if current != nil {
+		mode = current.Mode().Perm()
+	}
+	if err := logging.Chmod(log, staged, mode); err != nil {
+		log.Warn("http cannot set the mode of the upload", "file", target.Virtual, "error", err)
+	}
+	if err := finalizeUpload(log, staged, target.Path, current != nil); err != nil {
+		log.Error("http cannot store the upload", "file", target.Virtual, "error", err)
+		http.Error(w, "Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	log.Info("http upload", "user", nameOf(user), "file", target.Virtual,
+		"bytes", written, "replaced", current != nil, "conditional", true,
+		"address", clientAddress(set, r), "took", time.Since(started).Round(time.Millisecond))
+	if stored, err := logging.Stat(log, target.Path); err == nil {
+		versionHeaders(w, stored)
+	}
+	if current == nil {
+		w.WriteHeader(http.StatusCreated)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+// hasWriteConditions reports whether a PUT is made on a condition about the
+// ETag of the file it replaces.
+func hasWriteConditions(r *http.Request) bool {
+	return r.Header.Get("If-Match") != "" || r.Header.Get("If-None-Match") != ""
+}
+
+// existing is the file a stat found, nil when there is none.
+func existing(info os.FileInfo, err error) os.FileInfo {
+	if err != nil {
+		return nil
+	}
+	return info
+}
+
+// writeConditionsHold checks If-Match and If-None-Match against the file a
+// write would replace, nil when there is none, as RFC 9110 has them for a
+// write: If-Match fails on a missing file and on one whose ETag it does not
+// list, If-None-Match fails on a file whose ETag it lists, and its * on any
+// file at all. If-Match compares strongly, so a weak ETag never matches.
+func writeConditionsHold(r *http.Request, current os.FileInfo) bool {
+	if values := r.Header.Values("If-Match"); len(values) > 0 {
+		if current == nil || !etagListed(strings.Join(values, ","), syntheticETag(current), true) {
+			return false
+		}
+	}
+	if values := r.Header.Values("If-None-Match"); len(values) > 0 && current != nil {
+		if etagListed(strings.Join(values, ","), syntheticETag(current), false) {
+			return false
+		}
+	}
+	return true
+}
+
+// etagListed reports whether a list of entity tags, as the conditional
+// headers carry it, names etag or is *. strong leaves the weak ones out.
+func etagListed(list, etag string, strong bool) bool {
+	for _, item := range strings.Split(list, ",") {
+		item = strings.TrimSpace(item)
+		if item == "*" {
+			return true
+		}
+		if weak, ok := strings.CutPrefix(item, "W/"); ok {
+			if strong {
+				continue
+			}
+			item = weak
+		}
+		if item == etag {
+			return true
+		}
+	}
+	return false
 }
 
 // changedSince reports whether a request is made on the condition that the
