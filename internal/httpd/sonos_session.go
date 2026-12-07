@@ -99,6 +99,9 @@ type sonosSession struct {
 	played int
 	// skipTo is the file the session was told to play next, -1 for none.
 	skipTo int
+	// seekTo is the second of the file the group was told to go to, which
+	// following it has not taken in yet, -1 for none.
+	seekTo int
 }
 
 // sonosSessionView is a session as the bar shows it.
@@ -167,6 +170,19 @@ func (ss *sonosSession) finish(state, reason string) {
 	}
 	ss.state, ss.reason, ss.ended = state, reason, time.Now()
 	ss.cancel()
+}
+
+// seeked tells the session the group went to the second position of its
+// file, so that following it takes the file to be there, and not near its
+// end, where it may have been.
+func (ss *sonosSession) seeked(position int) {
+	ss.mu.Lock()
+	ss.seekTo = max(position, 0)
+	if !ss.lastAt.IsZero() {
+		ss.last.Position, ss.lastAt = ss.seekTo, time.Now()
+	}
+	ss.mu.Unlock()
+	ss.poke()
 }
 
 func (ss *sonosSession) poke() {
@@ -321,7 +337,7 @@ func (s *Server) sonosStartSession(owner, folder string, files []string, index i
 		id: hex.EncodeToString(raw), owner: owner, folder: folder, files: files, ha: ha,
 		started: time.Now(), cancel: cancel,
 		wake: make(chan struct{}, 1), exited: make(chan struct{}),
-		index: index, group: group, title: title, state: sessionPlaying, skipTo: -1,
+		index: index, group: group, title: title, state: sessionPlaying, skipTo: -1, seekTo: -1,
 	}
 	s.sonos.sessions.add(ss)
 	// the shutdown waits for the session, which it stops first
@@ -508,6 +524,8 @@ func (s *Server) sonosFollow(ctx context.Context, ss *sonosSession) sonosOutcome
 	client := s.sonos.clientOf()
 	ss.mu.Lock()
 	virtual := ss.folder + ss.files[ss.index]
+	// a seek in the file before is none in this one
+	ss.seekTo = -1
 	ss.mu.Unlock()
 	began := time.Now()
 	seen := false
@@ -532,6 +550,9 @@ func (s *Server) sonosFollow(ctx context.Context, ss *sonosSession) sonosOutcome
 		ss.mu.Lock()
 		skipping := ss.skipTo >= 0
 		group := ss.group
+		if ss.seekTo >= 0 {
+			position, ss.seekTo = ss.seekTo, -1
+		}
 		ss.mu.Unlock()
 		if skipping {
 			return outcomeSkipped

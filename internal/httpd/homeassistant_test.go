@@ -12,6 +12,7 @@ import (
 	"github.com/mailsvb/go-fs/internal/audio/audiotest"
 	"github.com/mailsvb/go-fs/internal/config"
 	"github.com/mailsvb/go-fs/internal/jellyfin"
+	"github.com/mailsvb/go-fs/internal/sonos"
 )
 
 // haServer is a server with Sonos, a speaker, a radio repository at /radio
@@ -306,6 +307,71 @@ func TestHomeAssistantPlaysAnAlbumAndControlsTheSpeakers(t *testing.T) {
 	}
 	if res, _ := haAsk(t, server, plain, http.MethodPost, "volume", haBody{Group: "RINCON_GONE"}); res.StatusCode != http.StatusNotFound {
 		t.Errorf("a group that is not there = %d", res.StatusCode)
+	}
+}
+
+func TestHomeAssistantSpeakersNameTheTVAndItsSound(t *testing.T) {
+	server, sp, plain, _ := haServer(t, nil)
+	sp.told("x-sonos-htastream:" + speakerID + ":spdif")
+	sp.playing("PLAYING", "NOT_IMPLEMENTED", "NOT_IMPLEMENTED")
+	sp.mu.Lock()
+	sp.htAudioIn = "61"
+	sp.mu.Unlock()
+	_, body := haAsk(t, server, plain, http.MethodGet, "speakers", nil)
+	view := haDecode[struct{ Groups []haGroupJSON }](t, body)
+	if len(view.Groups) != 1 || view.Groups[0].State == nil {
+		t.Fatalf("speakers %s", body)
+	}
+	if st := view.Groups[0].State; st.Source != sonos.SourceTV || st.Input != "Dolby Atmos (TrueHD)" || view.Groups[0].Station {
+		t.Errorf("the TV is shown as %+v", st)
+	}
+
+	// what plays no TV is not asked for the sound of one
+	sp.told("x-rincon-stream:" + speakerID)
+	before, _ := sp.taken()
+	_, body = haAsk(t, server, plain, http.MethodGet, "speakers", nil)
+	if st := haDecode[struct{ Groups []haGroupJSON }](t, body).Groups[0].State; st.Source != sonos.SourceLineIn || st.Input != "" {
+		t.Errorf("line-in is shown as %+v", st)
+	}
+	if after, _ := sp.taken(); count(after, "GetZoneInfo") != count(before, "GetZoneInfo") {
+		t.Errorf("the speaker was asked for the sound of a TV it does not play: %v", after[len(before):])
+	}
+}
+
+// haSession is the state of the session of the id.
+func haSession(server *testServer, id string) string {
+	all := &server.sonos.sessions
+	all.mu.Lock()
+	ss := all.byID[id]
+	all.mu.Unlock()
+	if ss == nil {
+		return ""
+	}
+	return ss.view().State
+}
+
+func TestHomeAssistantSeekTakesTheQueueBackFromTheEnd(t *testing.T) {
+	server, sp, plain, _ := haServer(t, nil)
+	l := haLibrary(config.MediaSource{Name: "music", Type: config.RepositoryTypeJellyfin})
+	res, body := haAsk(t, server, plain, http.MethodPost, "play", haBody{Rooms: []string{"Kitchen"}, Source: "music",
+		Album: l.Albums[0].ID})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("play = %d %s", res.StatusCode, body)
+	}
+	id := haDecode[struct{ Session sonosSessionView }](t, body).Session.ID
+	sp.playing("PLAYING", "0:02:58", "0:03:00")
+	sp.polled(t)
+	// back to the start of the file, which the session would otherwise take
+	// for it having ended there
+	sp.playing("PLAYING", "0:00:10", "0:03:00")
+	if res, body := haAsk(t, server, plain, http.MethodPost, "seek", haBody{Rooms: []string{"Kitchen"}, Position: new(10)}); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("seek = %d %s", res.StatusCode, body)
+	}
+	sp.polled(t)
+	sp.playing("STOPPED", "0:00:10", "0:03:00")
+	eventually(t, "the session to stop", func() bool { return haSession(server, id) == sessionStopped })
+	if _, uri := sp.taken(); !strings.Contains(uri, "01%20One.mp3") {
+		t.Errorf("a stop after seeking back played on: the speaker plays %q", uri)
 	}
 }
 

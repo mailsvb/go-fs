@@ -136,6 +136,8 @@ var (
 		"urn:schemas-upnp-org:service:RenderingControl:1"}
 	zoneGroupTopology = service{"/ZoneGroupTopology/Control",
 		"urn:schemas-upnp-org:service:ZoneGroupTopology:1"}
+	deviceProperties = service{"/DeviceProperties/Control",
+		"urn:schemas-upnp-org:service:DeviceProperties:1"}
 )
 
 // call invokes an action of a service of the speaker at host, ip:port, and

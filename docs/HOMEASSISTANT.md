@@ -20,7 +20,14 @@ does, and English otherwise; `language: de` or `en` sets it.
   group, and a dot under it for each group shows which one is shown and
   which play. It shows what the group plays, with the logo of the station
   of a radio repository or the cover of the album go-fs plays, how far
-  into it, and the place in the queue. Below are the volume −,
+  into it, and the place in the queue. Where what plays has a length, a
+  file go-fs plays or a track of the Sonos queue, dragging or tapping the
+  bar of how far into it the group is goes there; the bar moves on each
+  second between two answers of go-fs. A room that plays its TV shows
+  **TV** (**Fernseher**) and, under it, the format of the sound the TV
+  sends, such as Dolby Atmos (TrueHD) or PCM 2.0; line-in is named
+  **Line-in**, AirPlay and Spotify beside the name of the group, and a
+  track that go-fs does not play shows its artist and album. Below are the volume −,
   previous, play and pause (stop for a station), next and volume + buttons,
   and the volume of the group.
 
@@ -222,12 +229,12 @@ images; a `POST` takes JSON, and an endpoint that changes something answers
 | `tracks?source=[&album=`, `&artist=` or `&genre=]` | GET | the tracks of an album, an artist or a genre, or every track of the library by title, with `playable` |
 | `cover?source=&id=` | GET | the cover of an artist, an album or a genre |
 | `search?q=[&source=]` | GET | stations, artists, albums and tracks whose names hold `q`, at most 50 of each |
-| `speakers` | GET | the groups with their `state`, their rooms with their volume, the queue go-fs plays on each, its `art` (the `logo` of the station of a radio repository it plays, or the `cover` of the album of the queue go-fs plays there, as `source` and `id`), and every speaker found |
+| `speakers` | GET | the groups with their `state` (`source` is `tv`, `line-in`, `airplay`, `spotify` or `radio` where it is one of these, `input` the format of the sound of a TV, `artist` and `album` those of the track), their rooms with their volume, the queue go-fs plays on each, its `art` (the `logo` of the station of a radio repository it plays, or the `cover` of the album of the queue go-fs plays there, as `source` and `id`), and every speaker found |
 | `refresh` | POST | searches for the speakers at once, and answers as `speakers` |
 | `play` | POST | plays on `group` (and the groups of `join`), or on `rooms`: `source` and one of `station`, `track`, `album`, `artist`, `genre`, with `index` and `volume` optional |
 | `pause`, `resume`, `stop` | POST | `{"group": "…"}` |
 | `next`, `previous` | POST | the next or the previous file of the queue go-fs plays on `group`; `409` where it plays none |
-| `volume`, `mute`, `seek` | POST | the volume (0 to 100), the mute (`muted`) or the position (`position`, seconds) of `group` |
+| `volume`, `mute`, `seek` | POST | the volume (0 to 100), the mute (`muted`) or the position (`position`, seconds) of `group`; a queue go-fs plays there goes on from the position |
 | `speaker-volume`, `speaker-mute` | POST | the same of one room alone: `{"speaker": "RINCON_…", "volume": 20}` |
 | `join` | POST | the room of `speaker` joins `group` |
 | `leave` | POST | the room of `speaker` plays on its own |

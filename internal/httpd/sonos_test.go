@@ -40,6 +40,8 @@ type speaker struct {
 	// transport, at and length are what it says it does: PLAYING once told
 	// to play, and how far into how long a file, H:MM:SS
 	transport, at, length string
+	// htAudioIn is the code of the format of the sound of its TV it gives.
+	htAudioIn string
 }
 
 // playing has the speaker say it plays at of length.
@@ -156,6 +158,10 @@ func (sp *speaker) serve(w http.ResponseWriter, r *http.Request) {
 		out["TrackDuration"] = length
 	case "GetGroupVolume":
 		out["CurrentVolume"] = "30"
+	case "GetZoneInfo":
+		sp.mu.Lock()
+		out["HTAudioIn"] = sp.htAudioIn
+		sp.mu.Unlock()
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:%sResponse xmlns:u="%s">`, action, urn)

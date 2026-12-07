@@ -778,6 +778,9 @@ func (q *haRequest) writeSpeakers(groups []sonos.Group) {
 				views[i].Error = err.Error()
 				return
 			}
+			if st.Source == sonos.SourceTV {
+				st.Input = q.audioInput(g, st.URI)
+			}
 			views[i].State, views[i].Station = &st, sonos.IsStream(st.URI)
 		})
 		for j, m := range g.Members {
@@ -806,6 +809,22 @@ func (q *haRequest) writeSpeakers(groups []sonos.Group) {
 		views[i].Art = q.s.haArt(q.set, g, st, ss)
 	}
 	writeJSON(q.w, http.StatusOK, map[string]any{"groups": views, "speakers": q.s.sonos.speakerList()})
+}
+
+// audioInput is the format of the sound of the TV a group plays at uri, as
+// the home theatre of that TV reads it; "" where it cannot be asked.
+func (q *haRequest) audioInput(g sonos.Group, uri string) string {
+	host := g.Coordinator.Host
+	if id := sonos.TVSpeaker(uri); id != "" {
+		if i := slices.IndexFunc(g.Members, func(m sonos.Player) bool { return m.UUID == id }); i >= 0 {
+			host = g.Members[i].Host
+		}
+	}
+	input, err := q.s.sonos.clientOf().AudioInput(q.ctx, host)
+	if err != nil {
+		q.log.Debug("http home assistant cannot read the input of the TV", "room", g.Coordinator.Room, "error", err)
+	}
+	return input
 }
 
 // sonosSessionOn is the session that runs on the group, nil for none.
@@ -928,6 +947,9 @@ func (q *haRequest) control() {
 			return
 		}
 		err = client.Seek(q.ctx, host, *q.body.Position)
+		if ss := q.s.sonosSessionOn(group); err == nil && ss != nil {
+			ss.seeked(*q.body.Position)
+		}
 	}
 	q.done(group, err)
 }

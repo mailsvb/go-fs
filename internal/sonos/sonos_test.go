@@ -456,6 +456,73 @@ func TestStateAndVolume(t *testing.T) {
 	}
 }
 
+func TestStateNamesArtistAlbumAndSource(t *testing.T) {
+	speaker := newFakeSpeaker(t, "RINCON_A01400", "Kitchen")
+	uri := "x-sonos-vli:RINCON_A01400:2,spotify:abc"
+	speaker.answer("GetTransportInfo", func(map[string]string) (map[string]string, int) {
+		return map[string]string{"CurrentTransportState": "PLAYING"}, 0
+	})
+	speaker.answer("GetPositionInfo", func(map[string]string) (map[string]string, int) {
+		return map[string]string{"TrackURI": uri, "RelTime": "0:00:05", "TrackDuration": "0:04:00",
+			"TrackMetaData": didl(uri, Track{Title: "Song", Artist: "Band & Co", Album: "First", MIME: "audio/mpeg"})}, 0
+	})
+	st, err := New().State(context.Background(), speaker.host())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Title != "Song" || st.Artist != "Band & Co" || st.Album != "First" || st.Source != SourceSpotify || st.Duration != 240 {
+		t.Errorf("state %+v", st)
+	}
+}
+
+func TestSourceOf(t *testing.T) {
+	for uri, want := range map[string]string{
+		"x-sonos-htastream:RINCON_B01400:spdif":          SourceTV,
+		"x-rincon-stream:RINCON_B01400":                  SourceLineIn,
+		"x-sonos-vli:RINCON_B01400:1,airplay:abc":        SourceAirPlay,
+		"x-sonos-vli:RINCON_B01400:2,spotify:abc":        SourceSpotify,
+		"x-sonos-spotify:spotify%3atrack%3a1?sid=9":      SourceSpotify,
+		"x-rincon-mp3radio://stream.example/a.mp3":       SourceRadio,
+		"x-sonosapi-stream:s1234?sid=254":                SourceRadio,
+		"x-sonosapi-hls:abc":                             SourceRadio,
+		"http://192.0.2.1:8080/music/a.mp3?go-fs-play=x": "",
+		"x-rincon:RINCON_B01400":                         "",
+		"x-sonos-vli:RINCON_B01400:3,somethingelse:abc":  "",
+		"": "",
+	} {
+		if got := SourceOf(uri); got != want {
+			t.Errorf("SourceOf(%q) = %q, want %q", uri, got, want)
+		}
+	}
+	if got := TVSpeaker("x-sonos-htastream:RINCON_B01400:spdif"); got != "RINCON_B01400" {
+		t.Errorf("TVSpeaker = %q", got)
+	}
+	if got := TVSpeaker("x-rincon-stream:RINCON_B01400"); got != "" {
+		t.Errorf("TVSpeaker of line-in = %q", got)
+	}
+}
+
+func TestAudioInput(t *testing.T) {
+	speaker := newFakeSpeaker(t, "RINCON_B01400", "Living Room")
+	code := ""
+	speaker.answer("GetZoneInfo", func(map[string]string) (map[string]string, int) {
+		return map[string]string{"HTAudioIn": code}, 0
+	})
+	c := New()
+	for in, want := range map[string]string{"61": "Dolby Atmos (TrueHD)", "84934713": "Dolby 5.1", "33554434": "PCM 2.0",
+		"21": "", "0": "", "999": "", "": ""} {
+		code = in
+		got, err := c.AudioInput(context.Background(), speaker.host())
+		if err != nil || got != want {
+			t.Errorf("HTAudioIn %q = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	calls := speaker.taken()
+	if len(calls) == 0 || calls[0].Action != "GetZoneInfo" {
+		t.Errorf("calls %+v", calls)
+	}
+}
+
 func TestClock(t *testing.T) {
 	for text, want := range map[string]int{
 		"0:00:00": 0, "0:03:07": 187, "1:00:05": 3605, "0:01:02.500": 62,

@@ -116,6 +116,15 @@ type State struct {
 	Stream string `json:"stream,omitempty"`
 	// Muted says the group is muted.
 	Muted bool `json:"muted"`
+	// Source is where what it plays comes from, as SourceOf names it.
+	Source string `json:"source,omitempty"`
+	// Artist and Album are those of the track it plays, where its metadata
+	// names them.
+	Artist string `json:"artist,omitempty"`
+	Album  string `json:"album,omitempty"`
+	// Input is the format of the sound of a TV the group plays, Dolby Atmos
+	// and the like, as AudioInput reads it. State leaves it to the caller.
+	Input string `json:"input,omitempty"`
 }
 
 // State reads what the group whose coordinator is at host is doing.
@@ -127,8 +136,9 @@ func (c *Client) State(ctx context.Context, host string) (State, error) {
 	st := State{Transport: info["CurrentTransportState"]}
 	if pos, err := c.call(ctx, host, avTransport, "GetPositionInfo", instance); err == nil {
 		st.URI = pos["TrackURI"]
-		st.Title = titleOf(pos["TrackMetaData"])
-		st.Stream = streamOf(pos["TrackMetaData"])
+		st.Source = SourceOf(st.URI)
+		meta := metaOf(pos["TrackMetaData"])
+		st.Title, st.Stream, st.Artist, st.Album = meta.title, meta.stream, meta.artist, meta.album
 		if IsStream(st.URI) {
 			// what a station plays is told as the track's; the station's own
 			// name is the title of what the group was told to play
@@ -150,27 +160,48 @@ func (c *Client) State(ctx context.Context, host string) (State, error) {
 	return st, nil
 }
 
-// streamOf is the r:streamContent of a DIDL-Lite description, what a radio
-// station says it plays, "" where there is none.
-func streamOf(meta string) string {
+// trackMeta is what a DIDL-Lite description says of a track.
+type trackMeta struct {
+	title, artist, album string
+	// stream is what a radio station says plays on it now.
+	stream string
+}
+
+// metaOf reads a DIDL-Lite description; nothing of one that is none.
+func metaOf(meta string) trackMeta {
 	if meta == "" || meta == "NOT_IMPLEMENTED" {
-		return ""
+		return trackMeta{}
 	}
 	var doc struct {
 		Item struct {
+			Title  string `xml:"http://purl.org/dc/elements/1.1/ title"`
+			Artist string `xml:"http://purl.org/dc/elements/1.1/ creator"`
+			Album  string `xml:"urn:schemas-upnp-org:metadata-1-0/upnp/ album"`
 			Stream string `xml:"urn:schemas-rinconnetworks-com:metadata-1-0/ streamContent"`
 		} `xml:"item"`
 	}
 	if xml.Unmarshal([]byte(meta), &doc) != nil {
-		return ""
+		return trackMeta{}
 	}
-	stream := strings.TrimSpace(doc.Item.Stream)
+	m := trackMeta{
+		title:  strings.TrimSpace(doc.Item.Title),
+		artist: strings.TrimSpace(doc.Item.Artist),
+		album:  strings.TrimSpace(doc.Item.Album),
+		stream: strings.TrimSpace(doc.Item.Stream),
+	}
 	// a station that says nothing sends a marker of its own
-	if strings.HasPrefix(stream, "ZPSTR_") {
-		return ""
+	if strings.HasPrefix(m.stream, "ZPSTR_") {
+		m.stream = ""
 	}
-	return stream
+	return m
 }
+
+// streamOf is the r:streamContent of a DIDL-Lite description, what a radio
+// station says it plays, "" where it says nothing.
+func streamOf(meta string) string { return metaOf(meta).stream }
+
+// titleOf is the dc:title of a DIDL-Lite description, "" where there is none.
+func titleOf(meta string) string { return metaOf(meta).title }
 
 // clock is the seconds of a time as a speaker gives it, H:MM:SS, 0 for
 // anything else, NOT_IMPLEMENTED of a stream with no end among it.
@@ -190,22 +221,6 @@ func clock(text string) int {
 		total = total*60 + n
 	}
 	return total
-}
-
-// titleOf is the dc:title of a DIDL-Lite description, "" where there is none.
-func titleOf(meta string) string {
-	if meta == "" || meta == "NOT_IMPLEMENTED" {
-		return ""
-	}
-	var doc struct {
-		Item struct {
-			Title string `xml:"http://purl.org/dc/elements/1.1/ title"`
-		} `xml:"item"`
-	}
-	if xml.Unmarshal([]byte(meta), &doc) != nil {
-		return ""
-	}
-	return strings.TrimSpace(doc.Item.Title)
 }
 
 // GroupVolume reads the volume of the group, 0 to 100.
@@ -248,6 +263,92 @@ func StreamURI(url string) string {
 // IsStream reports whether a URI a group plays is an internet radio stream.
 func IsStream(uri string) bool {
 	return strings.HasPrefix(uri, streamScheme)
+}
+
+// The sources a group plays from, as SourceOf names them.
+const (
+	SourceTV      = "tv"
+	SourceLineIn  = "line-in"
+	SourceAirPlay = "airplay"
+	SourceSpotify = "spotify"
+	SourceRadio   = "radio"
+)
+
+// tvScheme is what a home theatre plays the sound of its TV by, followed by
+// its own id: x-sonos-htastream:RINCON_…:spdif.
+const tvScheme = "x-sonos-htastream:"
+
+// SourceOf names where the track a group plays at uri comes from: the TV of
+// a home theatre (HDMI or optical), the line-in of a speaker, AirPlay,
+// Spotify, or a radio station. It is "" for a file and for anything else.
+func SourceOf(uri string) string {
+	switch {
+	case strings.HasPrefix(uri, tvScheme):
+		return SourceTV
+	case strings.HasPrefix(uri, "x-rincon-stream:"):
+		return SourceLineIn
+	case strings.HasPrefix(uri, "x-sonos-vli:") && strings.Contains(uri, ",airplay:"):
+		return SourceAirPlay
+	case strings.HasPrefix(uri, "x-sonos-vli:") && strings.Contains(uri, ",spotify:"),
+		strings.HasPrefix(uri, "x-sonos-spotify:"):
+		return SourceSpotify
+	case IsStream(uri), strings.HasPrefix(uri, "x-sonosapi-stream:"), strings.HasPrefix(uri, "x-sonosapi-radio:"),
+		strings.HasPrefix(uri, "x-sonosapi-hls:"), strings.HasPrefix(uri, "hls-radio:"):
+		return SourceRadio
+	}
+	return ""
+}
+
+// TVSpeaker is the id of the home theatre whose TV a group plays at uri, ""
+// where it plays no TV.
+func TVSpeaker(uri string) string {
+	rest, ok := strings.CutPrefix(uri, tvScheme)
+	if !ok {
+		return ""
+	}
+	id, _, _ := strings.Cut(rest, ":")
+	return id
+}
+
+// audioInputFormats names the formats of the sound a home theatre takes from
+// its TV, by the code GetZoneInfo gives as HTAudioIn. 0, 21, 22 and 33554454 say
+// there is no input or no sound, and are left out.
+var audioInputFormats = map[int]string{
+	2:         "Stereo",
+	7:         "Dolby 2.0",
+	18:        "Dolby 5.1",
+	59:        "Dolby Atmos (DD+)",
+	61:        "Dolby Atmos (TrueHD)",
+	63:        "Dolby Atmos (MAT 2.0)",
+	33554434:  "PCM 2.0",
+	33554488:  "Dolby 2.0",
+	33554490:  "Dolby Digital Plus 2.0",
+	33554492:  "Dolby TrueHD 2.0",
+	33554494:  "Dolby Multichannel PCM 2.0",
+	84934658:  "Multichannel PCM 5.1",
+	84934713:  "Dolby 5.1",
+	84934714:  "Dolby Digital Plus 5.1",
+	84934716:  "Dolby TrueHD 5.1",
+	84934718:  "Dolby Multichannel PCM 5.1",
+	84934721:  "DTS 5.1",
+	118489090: "Multichannel PCM 7.1",
+	118489146: "Dolby Digital Plus 7.1",
+	118489148: "Dolby TrueHD 7.1",
+}
+
+// AudioInput reads the format of the sound the home theatre at host takes
+// from its TV, such as Dolby Atmos (TrueHD); "" where it takes none, or
+// one it does not name as known.
+func (c *Client) AudioInput(ctx context.Context, host string) (string, error) {
+	out, err := c.call(ctx, host, deviceProperties, "GetZoneInfo")
+	if err != nil {
+		return "", err
+	}
+	code, err := strconv.Atoi(strings.TrimSpace(out["HTAudioIn"]))
+	if err != nil {
+		return "", nil
+	}
+	return audioInputFormats[code], nil
 }
 
 // streamDIDL is the DIDL-Lite description of a stream, which names the

@@ -27,8 +27,9 @@
 // Speakers controls one group of Sonos speakers, switched with the arrows
 // beside the cover, or by a swipe across it, where there are several: what
 // it plays, with the logo or the cover, play and pause, the previous and the
-// next file of a queue go-fs plays, and a volume that sets every room of the
-// group to the same. With background_cover, the cover or the logo of what
+// next file of a queue go-fs plays, a bar of progress that seeks, and a
+// volume that sets every room of the group to the same. A TV, line-in,
+// AirPlay and Spotify are named, the TV with the format of its sound. With background_cover, the cover or the logo of what
 // it plays lies zoomed and blurred behind the whole card. Below it are all
 // rooms, each with its own volume and mute; ticking one has it join the
 // group, and unticking it has it leave. Each radio, jellyfin and subsonic
@@ -44,7 +45,7 @@
 // edit the dashboard sees it. Give the card a token of its own that sets
 // allowHomeAssistant and nothing else.
 
-const CARD_VERSION = "6";
+const CARD_VERSION = "7";
 
 // STRINGS are the words of the card, in English and German; {0} and {1}
 // stand for what is filled in.
@@ -63,7 +64,7 @@ const STRINGS = {
     noStations: "There are no stations yet: add them on the Radio page of go-fs.", noLibrary: "The library has no tracks yet.",
     notPlayable: "Sonos speakers do not play this kind of file", back: "Back", playAlbum: "Play album", playAll: "Play all",
     album: "{0} album", albums: "{0} albums", stations: "Stations", artists: "Artists", albumsHeading: "Albums", tracks: "Tracks",
-    plays: "Plays",
+    plays: "Plays", tv: "TV", lineIn: "Line-in", airplay: "AirPlay", spotify: "Spotify", position: "Position in {0}",
     edUrl: "Address of go-fs", edToken: "Token that sets allowHomeAssistant", edTitle: "Title, shown while nothing plays",
     edLanguage: "Language", edAuto: "As Home Assistant", edOpens: "Opens on", edFirst: "The first repository",
     edDefault: "Default speaker", edDefaultHelp: "Played on while nothing plays. * stands for any characters, ? for one.",
@@ -90,7 +91,7 @@ const STRINGS = {
     noStations: "Noch keine Sender: füge sie auf der Radio-Seite von go-fs hinzu.", noLibrary: "Die Bibliothek hat noch keine Titel.",
     notPlayable: "Sonos-Lautsprecher spielen diese Art Datei nicht ab", back: "Zurück", playAlbum: "Album abspielen", playAll: "Alle abspielen",
     album: "{0} Album", albums: "{0} Alben", stations: "Sender", artists: "Interpreten", albumsHeading: "Alben", tracks: "Titel",
-    plays: "Spielt",
+    plays: "Spielt", tv: "Fernseher", lineIn: "Line-In", airplay: "AirPlay", spotify: "Spotify", position: "Position in {0}",
     edUrl: "Adresse von go-fs", edToken: "Token, das allowHomeAssistant setzt", edTitle: "Titel, gezeigt solange nichts spielt",
     edLanguage: "Sprache", edAuto: "Wie Home Assistant", edOpens: "Öffnet mit", edFirst: "Das erste Repository",
     edDefault: "Standard-Lautsprecher", edDefaultHelp: "Spielt, solange nichts spielt. * steht für beliebige Zeichen, ? für eines.",
@@ -175,6 +176,8 @@ const ICONS = {
   refresh: "M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z",
   radio: "M3.24 6.15C2.51 6.43 2 7.17 2 8v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8c0-1.11-.89-2-2-2H8.3l8.26-3.34L15.88 1 3.24 6.15zM7 20a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm13-8h-2v-2h-2v2H4V8h16v4z",
   music: "M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z",
+  tv: "M21 17H3V5h18m0-2H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z",
+  input: "M21 3.01H3c-1.1 0-2 .9-2 2V9h2V4.99h18v14.03H3V15H1v4.01c0 1.1.9 1.98 2 1.98h18c1.1 0 2-.88 2-1.98v-14a2 2 0 0 0-2-2zM11 16l4-4-4-4v3H1v2h10v3z",
   speaker: "M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 16a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
   ungroup: "M19 13H5v-2h14v2z",
@@ -269,9 +272,23 @@ button.icon.nav.next { right: 0; }
 button.icon.play { width: 64px; height: 64px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
 button.icon.play:hover { background: color-mix(in srgb, var(--primary-color) 85%, #000); }
 button.icon.play svg { width: 34px; height: 34px; }
-.progress.none, .times.none { visibility: hidden; }
-.progress { height: 4px; border-radius: 2px; background: var(--divider-color); margin: 8px 0 0; overflow: hidden; }
-.progress div { height: 100%; background: var(--primary-color); }
+.seek.none, .times.none { visibility: hidden; }
+input.seek { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 16px; margin: 0 0 -4px;
+  padding: 0; background: none; cursor: pointer; --v: 0%; }
+input.seek:disabled { cursor: default; }
+input.seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--primary-color) var(--v), var(--divider-color) var(--v)); }
+input.seek::-moz-range-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--primary-color) var(--v), var(--divider-color) var(--v)); }
+input.seek::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+  background: var(--primary-color); opacity: 0; transition: opacity 0.15s; }
+input.seek::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%;
+  background: var(--primary-color); opacity: 0; transition: opacity 0.15s; }
+input.seek:not(:disabled):hover::-webkit-slider-thumb, input.seek:focus-visible::-webkit-slider-thumb,
+  input.seek.held::-webkit-slider-thumb { opacity: 1; }
+input.seek:not(:disabled):hover::-moz-range-thumb, input.seek:focus-visible::-moz-range-thumb,
+  input.seek.held::-moz-range-thumb { opacity: 1; }
+input.seek:focus-visible { outline: none; }
 .times { display: flex; justify-content: space-between; color: var(--secondary-text-color); font-size: 0.75em; }
 input.bar { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 48px; margin: 0; border-radius: 12px;
   cursor: pointer; --fill: var(--primary-color);
@@ -435,6 +452,8 @@ class GofsCard extends HTMLElement {
 
   connectedCallback() {
     this._start();
+    window.clearInterval(this._ticker);
+    this._ticker = window.setInterval(() => this._tick(), 1000);
     this._visible = () => {
       if (document.visibilityState === "visible") {
         this._poll();
@@ -446,6 +465,8 @@ class GofsCard extends HTMLElement {
   disconnectedCallback() {
     window.clearTimeout(this._timer);
     this._timer = null;
+    window.clearInterval(this._ticker);
+    this._ticker = null;
     document.removeEventListener("visibilitychange", this._visible);
   }
 
@@ -533,7 +554,8 @@ class GofsCard extends HTMLElement {
     const problem = this._problem;
     try {
       const view = await this._call("speakers");
-      this._groups = view.groups || [];
+      const at = Date.now();
+      this._groups = (view.groups || []).map((g) => ({ ...g, at }));
       this._polled = true;
       if (this._problem && this._problem !== this._t("sonosOff")) {
         this._problem = "";
@@ -727,9 +749,64 @@ class GofsCard extends HTMLElement {
   _nowPlaying(g) {
     const st = g.state || {};
     const session = g.session && (g.session.state === "playing" || g.session.state === "paused") ? g.session : null;
-    const title = st.title || (session ? session.title || session.name : "");
-    const sub = g.station ? (st.stream || "") : session ? this._t("nOfM", session.index + 1, session.files) : "";
+    const source = st.source || "";
+    let title = st.title || (session ? session.title || session.name : "");
+    if (!title && (source === "tv" || source === "line-in")) {
+      title = this._t(source === "tv" ? "tv" : "lineIn");
+    }
+    let sub = "";
+    if (g.station || source === "radio") {
+      sub = st.stream || "";
+    } else if (session) {
+      sub = this._t("nOfM", session.index + 1, session.files);
+    } else if (source === "tv") {
+      sub = st.input || "";
+    } else {
+      sub = [st.artist, st.album].filter(Boolean).join(" – ");
+    }
     return { title, sub };
+  }
+
+  // position is how far into what it plays a group is now: as far as it
+  // said when it was last asked, and on since while it plays.
+  _position(g) {
+    const st = g.state || {};
+    let position = st.position || 0;
+    if (st.transport === "PLAYING" && g.at) {
+      position += (Date.now() - g.at) / 1000;
+    }
+    return st.duration > 0 ? Math.min(position, st.duration) : position;
+  }
+
+  // seekable says the group can be told to go to a point of what it plays:
+  // of a file whose length it knows, and not of a station, a TV or line-in.
+  _seekable(g) {
+    const st = g.state || {};
+    return st.duration > 0 && !g.station && !["radio", "tv", "line-in"].includes(st.source || "");
+  }
+
+  // tick moves the bar of progress of the group Speakers shows on, each
+  // second between two answers of go-fs, without drawing the card again.
+  _tick() {
+    if (this._busy || this._view !== "speakers" || !this.shadowRoot) {
+      return;
+    }
+    const main = this.shadowRoot.querySelector(".main[data-group]");
+    const g = main && this._groups.find((o) => o.id === main.dataset.group);
+    const st = g && g.state;
+    if (!st || st.transport !== "PLAYING" || !(st.duration > 0)) {
+      return;
+    }
+    const position = this._position(g);
+    const seek = main.querySelector("input.seek");
+    if (seek) {
+      seek.value = String(Math.floor(position));
+      seek.style.setProperty("--v", (100 * position) / st.duration + "%");
+    }
+    const at = main.querySelector(".times span");
+    if (at) {
+      at.textContent = clock(position);
+    }
   }
 
   // activeGroup is the group Speakers controls: the one its speaker plays
@@ -816,11 +893,14 @@ class GofsCard extends HTMLElement {
     const now = this._nowPlaying(g);
     const title = now.title || (st.transport === "STOPPED" ? this._t("stopped") : "");
     const sub = now.sub;
-    const progress = st.duration > 0 ? Math.min(100, (100 * st.position) / st.duration) : 0;
+    const position = this._position(g);
+    const progress = st.duration > 0 ? Math.min(100, (100 * position) / st.duration) : 0;
     const art = this._artURL(g);
     const center = plays ? (g.station ? "stop" : "pause") : "resume";
     const volume = this._loudest(g);
     const name = this._groupName(g);
+    const via = st.source === "airplay" || st.source === "spotify" ? this._t(st.source) : "";
+    const still = st.source === "tv" ? "tv" : st.source === "line-in" ? "input" : g.station ? "radio" : "speaker";
     const several = groups.length > 1;
     // the place of the bar of progress is kept while nothing has one, so
     // Speakers is as high whatever plays
@@ -828,11 +908,11 @@ class GofsCard extends HTMLElement {
     return `
       <div class="main" data-group="${esc(g.id)}">
         <div class="stage">
-          <div class="hero">${art ? `<img src="${art}" alt="" draggable="false">` : `<div class="icon-art">${icon(g.station ? "radio" : "speaker")}</div>`}
+          <div class="hero">${art ? `<img src="${art}" alt="" draggable="false">` : `<div class="icon-art">${icon(still)}</div>`}
             ${several ? `<button class="icon nav prev" data-nav="-1" title="${this._t("previousGroup")}">${icon("chevron-left")}</button>
               <button class="icon nav next" data-nav="1" title="${this._t("nextGroup")}">${icon("chevron-right")}</button>` : ""}</div>
           <div class="what">
-            <div class="name">${esc(name)}</div>
+            <div class="name">${esc(name)}${via ? " · " + esc(via) : ""}</div>
             <div class="title">${esc(title) || "&nbsp;"}</div>
             <div class="sub">${esc(sub) || "&nbsp;"}</div>
           </div>
@@ -840,8 +920,10 @@ class GofsCard extends HTMLElement {
             `<span class="${o.id === g.id ? "on" : ""} ${playing(o) ? "plays" : ""}" title="${esc(this._groupName(o))}"></span>`).join("")}</div>` : ""}
         </div>
         ${g.error ? `<p class="problem">${esc(g.error)}</p>` : ""}
-        <div class="progress ${timed ? "" : "none"}"><div style="width:${progress}%"></div></div>
-        <div class="times ${timed ? "" : "none"}"><span>${timed ? clock(st.position) : "&nbsp;"}</span><span>${timed ? clock(st.duration) : ""}</span></div>
+        <input type="range" class="seek ${timed ? "" : "none"}" min="0" max="${timed ? st.duration : 1}" step="1"
+          value="${timed ? Math.floor(position) : 0}" style="--v:${progress}%" data-do="seek"
+          aria-label="${esc(this._t("position", title || name))}" ${this._seekable(g) ? "" : "disabled"}>
+        <div class="times ${timed ? "" : "none"}"><span>${timed ? clock(position) : "&nbsp;"}</span><span>${timed ? clock(st.duration) : ""}</span></div>
         <div class="controls">
           <button class="icon" data-do="volume-down" title="${this._t("quieter")}">${icon("volume-down")}</button>
           <button class="icon" data-do="previous" title="${this._t("previous")}" ${session && session.index > 0 ? "" : "disabled"}>${icon("previous")}</button>
@@ -1297,6 +1379,42 @@ class GofsCard extends HTMLElement {
       });
       const mute = row.querySelector("[data-do='speaker-mute']");
       mute.addEventListener("click", () => this._act("speaker-mute", { speaker, muted: mute.dataset.muted === "1" }));
+    });
+
+    root.querySelectorAll("input.seek").forEach((seek) => {
+      const hold = () => {
+        this._busy = true;
+        seek.classList.add("held");
+      };
+      const release = () => {
+        this._busy = false;
+        seek.classList.remove("held");
+      };
+      seek.addEventListener("pointerdown", hold);
+      // a press that moves nothing fires no change
+      seek.addEventListener("pointerup", release);
+      seek.addEventListener("pointercancel", release);
+      seek.addEventListener("blur", release);
+      seek.addEventListener("input", () => {
+        hold();
+        const max = Number(seek.max) || 1;
+        seek.style.setProperty("--v", (100 * Number(seek.value)) / max + "%");
+        const at = seek.nextElementSibling && seek.nextElementSibling.querySelector("span");
+        if (at) {
+          at.textContent = clock(Number(seek.value));
+        }
+      });
+      seek.addEventListener("change", () => {
+        release();
+        const g = this._groups.find((o) => o.id === seek.closest("[data-group]").dataset.group);
+        if (!g || !g.state) {
+          return;
+        }
+        const position = Number(seek.value);
+        g.state.position = position;
+        g.at = Date.now();
+        this._act("seek", { group: g.id, position });
+      });
     });
 
     root.querySelectorAll("input.bar").forEach((slider) => {
