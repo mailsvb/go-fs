@@ -82,13 +82,17 @@ func (s *Server) handleAdmin(set *settings, w http.ResponseWriter, r *http.Reque
 		"action", r.URL.Query().Get(sessionParam), "method", r.Method, "address", address)
 	// the interface writes its own records, and it should name the same
 	// client this one does
-	// and its menu offers the registry where the listing's would
+	// and its menu is the one every other page has, built the same way, with
+	// the way back to the folder it was opened from
 	who := s.sessionViewFor(set, r, cred)
 	ctx := admin.WithClient(r.Context(), address)
-	nav := admin.Nav{Registry: who.Registry, Trash: who.Trash, User: who.User, NoFiles: !filesOn(set),
-		Credentials: who.Credentials}
-	for _, server := range who.Servers {
-		nav.Servers = append(nav.Servers, admin.NavLink{Name: server.Name, Link: server.Link})
+	nav := who.Menu
+	if filesOn(set) {
+		back := *r.URL
+		query := back.Query()
+		query.Del(sessionParam)
+		back.RawQuery = query.Encode()
+		nav.Files = back.RequestURI()
 	}
 	ctx = admin.WithNav(ctx, nav)
 	s.admin.ServeHTTP(w, r.WithContext(ctx))

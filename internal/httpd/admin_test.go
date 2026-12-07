@@ -224,7 +224,9 @@ func TestTheMenuOffersTheOtherPagesInOrder(t *testing.T) {
 		cfg.RegistryBaseFolder = folder
 		cfg.RegistryAnonymousRead = true
 		cfg.TrashFolder = t.TempDir()
+		cfg.MediaSources = []config.MediaSource{{Name: "radio", Type: config.RepositoryTypeRadio, Folder: "/radio"}}
 	})
+	server.write(t, "radio/1LIVE.m3u", "#EXTM3U\n#EXTINF:-1,1LIVE\nhttps://stream.example/1live.mp3\n")
 	root := login(t, server, "/", "root", "secret")
 
 	inOrder := func(page, body string, items ...string) {
@@ -266,8 +268,16 @@ func TestTheMenuOffersTheOtherPagesInOrder(t *testing.T) {
 	}
 
 	admin := bodyOf(t, withSession(t, server, http.MethodGet, "/?go-fs=admin", root))
-	inOrder("admin", admin, `<summary class="plain"><svg class="ic"><use href="#i-gear"/></svg>Admin<`,
-		`</svg>Files</a>`, `<a href="/?go-fs=registry">`, `<a href="/?go-fs=trash">`, `</svg>Log out root</button>`)
+	// the admin page has the same menu as every other page, Radio included
+	inOrder("admin", admin, `<summary class="plain" title="Admin" aria-label="Admin"><svg class="ic"><use href="#i-gear"/></svg><span class="label">Admin<`,
+		`<a href="/"><svg class="ic"><use href="#i-folder"/></svg>Files</a>`, `<a href="/?go-fs=registry">`,
+		`<a href="/?go-fs=radio">`, `<a href="/?go-fs=trash">`, `</svg>Log out root</button>`)
+	if strings.Contains(admin, `</svg>Admin</a>`) {
+		t.Error("the admin page links to itself")
+	}
+	radio := bodyOf(t, withSession(t, server, http.MethodGet, "/?go-fs=radio", root))
+	inOrder("radio", radio, `<summary class="plain" title="Radio" aria-label="Radio"><svg class="ic"><use href="#i-radio"/></svg><span class="label">Radio<`,
+		`</svg>Files</a>`, `</svg>Registry</a>`, `</svg>Trash</a>`, `</svg>Admin</a>`, `</svg>Log out root</button>`)
 	if !strings.Contains(admin, `target="_top"><button type="submit">`) {
 		t.Error("the admin page logs out inside its frame")
 	}

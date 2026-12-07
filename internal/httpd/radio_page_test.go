@@ -65,6 +65,17 @@ func TestTheRadioPageListsTheStations(t *testing.T) {
 	if res.StatusCode != http.StatusOK || !strings.Contains(page, `"name":"1LIVE"`) || !strings.Contains(page, `"logo":true`) {
 		t.Fatalf("the page = %d:\n%s", res.StatusCode, page)
 	}
+	// Add station is a tool of the header, as Fetch is in the listing, and a
+	// station's actions are behind one button, as a file's are
+	for _, want := range []string{`<div class="tools">`, `id="add-station"`, `id="labels"`,
+		`<div id="menu" class="menu" role="menu" hidden>`, `data-do="copy"`, `data-do="edit"`, `data-do="remove"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %s", want)
+		}
+	}
+	if tools := page[strings.Index(page, `<div class="tools">`):]; strings.Index(tools, `id="add-station"`) > strings.Index(tools, "</header>") {
+		t.Error("Add station is not in the header")
+	}
 	state := radioStateOf(t, bodyOf(t, withSession(t, server, http.MethodGet, "/?go-fs=radio-state", reader)))
 	if len(state.Sources) != 1 || state.Sources[0].Add || state.Sources[0].Edit || state.Sources[0].Remove ||
 		!state.Sources[0].HomeAssistant || len(state.Sources[0].Stations) != 1 {

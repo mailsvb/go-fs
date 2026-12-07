@@ -6,22 +6,20 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%232f6f4f' stroke-width='2' d='M3.5 9.5h17v10h-17zM6 9.5 17 4'/%3E%3C/svg%3E">
 <title>{{.Title}}</title>
 <style nonce="{{.Nonce}}">{{.Style}}
-.source { margin: 1rem 0 1.5rem; }
-.source > h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 1rem 0.5rem; font-size: 1rem; }
-.source > h2 .where { color: var(--faint); font-weight: normal; font-size: 0.8rem; }
-.source > h2 .ha { padding: 0 0.4rem; border-radius: 0.6rem; font-size: 0.7rem; font-weight: normal; background: var(--ground); }
-.source > h2 button { margin-left: auto; }
-.source .problem { margin: 0.25rem 1rem; color: var(--bad); font-size: 0.85rem; }
-.source .skipped { margin: 0.25rem 1rem; color: var(--faint); font-size: 0.8rem; }
-.source th.c-logo { width: 3.75rem; }
-.source th.c-kind { width: 4rem; }
-.source th.c-acts { width: 7.5rem; }
-td.c-logo { padding-top: 0.25rem; padding-bottom: 0.25rem; }
-.logo { display: block; width: 2.5rem; height: 2.5rem; object-fit: contain; border-radius: 0.3rem; background: var(--ground); }
-.logo.none { display: flex; align-items: center; justify-content: center; color: var(--faint); }
-.logo.none .ic { width: 1.4rem; height: 1.4rem; }
-td.c-url { font-size: 0.8rem; color: var(--faint); overflow-wrap: anywhere; white-space: normal; }
-td.c-kind { font-size: 0.75rem; text-transform: uppercase; color: var(--faint); }
+.crumbs .badges { flex-wrap: nowrap; margin-left: 0.35rem; }
+.badge.ha { border-color: var(--accent); color: var(--accent); cursor: help; }
+#add-station[hidden] { display: none; }
+.source + .source { margin-top: 1.25rem; }
+.source > h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 1rem 0 0.25rem; padding: 0 0.55rem; font-size: 0.9rem; }
+.source .problem { margin: 0.5rem 0.55rem; color: var(--bad); font-size: 0.85rem; }
+.source .skipped { margin: 0.5rem 0.55rem; color: var(--faint); font-size: 0.8rem; }
+.source .empty { padding: 1rem 0.55rem; }
+th.c-url { width: 45%; }
+.name .logo { flex: none; width: 1.5rem; height: 1.5rem; object-fit: contain; border-radius: 3px; }
+.name .ic { flex: none; }
+.name .label { overflow: hidden; text-overflow: ellipsis; }
+td.c-kind { text-transform: uppercase; }
+dialog .fields [hidden], dialog .fields label.toggle[hidden] { display: none; }
 dialog .preview { display: flex; align-items: center; gap: 0.75rem; }
 dialog .preview img { width: 4rem; height: 4rem; object-fit: contain; border-radius: 0.3rem; background: var(--ground); }
 dialog .preview img[hidden] { display: none; }
@@ -35,10 +33,12 @@ dialog .preview img[hidden] { display: none; }
 <header>
   <nav class="crumbs" aria-label="Path">
     <svg class="ic"><use href="#i-radio"/></svg>
-    <span class="here">Radio</span>
+    <span id="here" class="here">Radio</span>
+    <span id="labels" class="badges"></span>
   </nav>
   <div class="tools">
     <input id="filter" class="needs-js" type="search" placeholder="Filter&#8230;" aria-label="Filter the stations">
+    <button id="add-station" class="plain needs-js" type="button" title="Add station" aria-label="Add station" hidden><svg class="ic"><use href="#i-plus"/></svg><span class="label">Add station</span></button>
   </div>
   {{template "session" .Session}}
 </header>
@@ -50,10 +50,18 @@ dialog .preview img[hidden] { display: none; }
 <div id="sources"></div>
 </main>
 
+<div id="menu" class="menu" role="menu" hidden>
+  <button type="button" role="menuitem" data-do="copy"><svg class="ic"><use href="#i-copy"/></svg>Copy stream address</button>
+  <button type="button" role="menuitem" data-do="edit"><svg class="ic"><use href="#i-pencil"/></svg>Edit&#8230;</button>
+  <button type="button" role="menuitem" class="remove" data-do="remove"><svg class="ic"><use href="#i-trash"/></svg>Remove</button>
+</div>
+
 <dialog id="station">
   <form method="dialog">
     <h2></h2>
     <div class="fields">
+      <label for="station-source" data-for="source" hidden>Repository</label>
+      <select id="station-source" name="source" data-for="source" hidden></select>
       <label for="station-name">Name</label>
       <input id="station-name" name="name" type="text" maxlength="100" required autocomplete="off" placeholder="1LIVE diggi">
       <label for="station-url">Stream</label>

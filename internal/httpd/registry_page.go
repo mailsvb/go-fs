@@ -809,7 +809,7 @@ type registryData struct {
 	Script  template.JS
 }
 
-var registryTemplate = withCredentials(template.ParseFS(assets, "assets/registry.html", "assets/partials.html"))
+var registryTemplate = withMenu(template.ParseFS(assets, "assets/registry.html"))
 
 var registryScript = withCredentialsScript(mustRead("assets/registry.js"))
 

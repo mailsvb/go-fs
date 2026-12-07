@@ -181,8 +181,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // pageTemplate is parsed once: a page that cannot be built is a bug in the
 // embedded template rather than something a request can cause.
-var pageTemplate = template.Must(template.Must(template.ParseFS(assets, "assets/index.html")).
-	Parse(webui.CredentialsTemplate()))
+var pageTemplate = template.Must(template.Must(template.Must(template.ParseFS(assets, "assets/index.html")).
+	Parse(webui.MenuTemplate())).Parse(webui.CredentialsTemplate()))
 
 // pageStyle and pageScript are inlined into the page. They cannot be served at
 // URLs of their own: every path the file server answers is a path in the
@@ -202,24 +202,12 @@ func mustRead(name string) string {
 
 // pageData is the page.
 type pageData struct {
-	// Files is the folder the page was opened from, which is where its link
-	// back goes; Logout posts to the file server's logout endpoint there.
-	Files  string
-	Logout string
-	// Registry and User are what the file server put in the Nav: the link
-	// to the registry page, empty where there is none to offer, and who is
-	// signed in.
-	Registry string
-	User     string
-	// Servers are the stored servers the menu opens, from the Nav.
-	Servers []NavLink
-	// Trash is the link to the Trash page, from the Nav.
-	Trash string
-	// Credentials is where the Credentials overlay posts, from the Nav.
-	Credentials string
-	Nonce       string
-	Style       template.CSS
-	Script      template.JS
+	// Menu is the menu in the corner of the header, as the file server put
+	// it in the request; see WithNav.
+	Menu   webui.Menu
+	Nonce  string
+	Style  template.CSS
+	Script template.JS
 }
 
 // handlePage serves the interface itself, with its style and script inlined
@@ -232,22 +220,15 @@ func (h *Handler) handlePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var page bytes.Buffer
-	nav := navOf(r)
-	files := markedURL(r.URL, "")
-	if nav.NoFiles {
-		files = ""
-	}
+	// the menu is labelled with this page and does not lead to it
+	menu := navOf(r)
+	menu.Page = "Admin"
+	menu.Admin = ""
 	err = pageTemplate.Execute(&page, pageData{
-		Files:       files,
-		Logout:      markedURL(r.URL, "logout"),
-		Registry:    nav.Registry,
-		User:        nav.User,
-		Servers:     nav.Servers,
-		Trash:       nav.Trash,
-		Credentials: nav.Credentials,
-		Nonce:       nonce,
-		Style:       pageStyle,
-		Script:      pageScript,
+		Menu:   menu,
+		Nonce:  nonce,
+		Style:  pageStyle,
+		Script: pageScript,
 	})
 	if err != nil {
 		h.log.Error("the admin interface cannot render its page", "error", err)
@@ -260,22 +241,6 @@ func (h *Handler) handlePage(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(page.Bytes())
 	}
-}
-
-// markedURL is this request's own URL with the marker set to value, or taken
-// off for an empty one. The page's script asks for its endpoints relative to
-// the page, so the whole interface works under whatever folder it was opened
-// in.
-func markedURL(u *url.URL, value string) string {
-	marked := *u
-	query := marked.Query()
-	if value == "" {
-		query.Del(marker)
-	} else {
-		query.Set(marker, value)
-	}
-	marked.RawQuery = query.Encode()
-	return marked.RequestURI()
 }
 
 // pageNonce is the one-off value that lets the page's own style and script run
@@ -450,44 +415,22 @@ func WithClient(ctx context.Context, address string) context.Context {
 	return context.WithValue(ctx, clientKey{}, address)
 }
 
-// Nav is what the page's menu offers beside the way back to the files and
-// out of the session, which the interface cannot know on its own: the link to
-// the registry page, empty where the file server offers none, the stored
-// servers the session may browse, the link to the Trash page, empty while
-// there is no trash, and the account that is signed in.
-type Nav struct {
-	// NoFiles says the file server does not serve its files, so the menu
-	// has no Files to go back to.
-	NoFiles  bool
-	Registry string
-	Servers  []NavLink
-	Trash    string
-	User     string
-	// Credentials is where the Credentials overlay posts a password change,
-	// empty where passwords cannot be changed.
-	Credentials string
-}
-
-// NavLink is a page of the file server the menu names.
-type NavLink struct {
-	Name string
-	Link string
-}
-
-// navKey is where the file server puts the Nav of a request.
+// navKey is where the file server puts the menu of a request.
 type navKey struct{}
 
 // WithNav records what the page's menu offers. The file server calls it
-// before handing a request over, since it is the one that knows the registry
-// and the session.
-func WithNav(ctx context.Context, nav Nav) context.Context {
-	return context.WithValue(ctx, navKey{}, nav)
+// before handing a request over, since it is the one that knows the pages it
+// serves and the session; it builds the menu as it does for its own pages, so
+// the admin interface offers the same ones. The page's own entry is dropped
+// and the menu labelled Admin here.
+func WithNav(ctx context.Context, menu webui.Menu) context.Context {
+	return context.WithValue(ctx, navKey{}, menu)
 }
 
-// navOf is the Nav the file server recorded, or an empty one.
-func navOf(r *http.Request) Nav {
-	nav, _ := r.Context().Value(navKey{}).(Nav)
-	return nav
+// navOf is the menu the file server recorded, or an empty one.
+func navOf(r *http.Request) webui.Menu {
+	menu, _ := r.Context().Value(navKey{}).(webui.Menu)
+	return menu
 }
 
 // addressOf is who a request is from: what the file server recorded, or the

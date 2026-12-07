@@ -173,7 +173,7 @@ type trashData struct {
 	Script    template.JS
 }
 
-var trashTemplate = withCredentials(template.ParseFS(assets, "assets/trash.html", "assets/partials.html"))
+var trashTemplate = withMenu(template.ParseFS(assets, "assets/trash.html"))
 
 var trashScript = withCredentialsScript(mustRead("assets/trash.js"))
 

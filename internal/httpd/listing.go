@@ -216,7 +216,7 @@ var assets embed.FS
 
 // listingTemplate is parsed once: a page that cannot be built is a bug in the
 // embedded template rather than something a request can cause.
-var listingTemplate = withCredentials(template.ParseFS(assets, "assets/listing.html", "assets/partials.html"))
+var listingTemplate = withMenu(template.ParseFS(assets, "assets/listing.html"))
 
 // loginTemplate is the page that asks for a password. It is a template of its
 // own rather than a branch inside the listing, so that "the login page shows no
@@ -232,10 +232,12 @@ var (
 	listingScript = withCredentialsScript(mustRead("assets/listing.js"))
 )
 
-// withCredentials adds the Credentials overlay to a page's template, which
-// every page with the session menu has; see internal/webui.
-func withCredentials(page *template.Template, err error) *template.Template {
-	return template.Must(template.Must(page, err).Parse(webui.CredentialsTemplate()))
+// withMenu adds the header menu, its icons and the Credentials overlay the
+// menu opens to a page's template; see internal/webui, which holds them for
+// the admin interface as well.
+func withMenu(page *template.Template, err error) *template.Template {
+	page = template.Must(template.Must(page, err).Parse(webui.MenuTemplate()))
+	return template.Must(page.Parse(webui.CredentialsTemplate()))
 }
 
 // withCredentialsScript is a page's script followed by the overlay's.
@@ -378,58 +380,16 @@ type listingRow struct {
 	Modified string
 }
 
-// sessionView is what the page says about who is looking at it.
+// sessionView is what the page says about who is looking at it: the header
+// menu, which the admin interface shows as well (see internal/webui), and
+// what plays on Sonos.
 type sessionView struct {
-	// User is the signed in account, empty when nobody is. It is filled only
-	// for a request that came in with a session token: someone who
-	// authenticated with a header has no session to log out of, and offering
-	// the button would be a lie.
-	User string
-	// CanLogin says an account that may use the form exists and nobody is
-	// signed in, which is what puts the Log in button on the page.
-	CanLogin bool
-	Login    string
-	Logout   string
-	// Credentials is where the Credentials overlay posts a password change,
-	// empty where nobody is signed in with a session or passwords cannot be
-	// changed here.
-	Credentials string
-	// Admin is the link to the admin interface, empty for everyone but an
-	// admin account signed in with a session while the interface is on.
-	Admin string
-	// Registry is the link to the registry page, empty while the registry is
-	// off or for an account that is signed in and may not use it.
-	Registry string
-	// Trash is the link to the Trash page, empty while there is no trash and
-	// for everyone but an admin account signed in with a session.
-	Trash string
-	// Disks is the link to the Disks page, empty while there is no disks
-	// folder and for everyone but an admin account signed in with a session.
-	Disks string
-	// Radio is the link to the Radio page, empty for everyone but an
-	// account signed in with a session that may read a radio repository.
-	Radio string
-	// Page is the name of the page the header is on, which is what its menu
-	// is labelled with, and Files the link back to the listing from a page
-	// that is not it.
-	Page  string
-	Files string
+	webui.Menu
 	// Sonos is what the account has speakers play, as the bar shows it,
 	// JSON, while it plays; see sonos_session.go. The page opens its bar on
 	// it, so that what plays on Sonos is in hand again after the page was
 	// closed.
 	Sonos string
-	// Servers are the stored servers the menu opens, between the registry and
-	// the admin interface, for a session that may browse them; see
-	// mayBrowseRemote. Remote says the page is one of them.
-	Servers []serverLink
-	Remote  bool
-}
-
-// serverLink is a stored server in the menu.
-type serverLink struct {
-	Name string
-	Link string
 }
 
 // loginData is the login page.

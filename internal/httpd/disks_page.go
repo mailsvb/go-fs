@@ -150,7 +150,7 @@ type disksData struct {
 	Script  template.JS
 }
 
-var disksTemplate = withCredentials(template.ParseFS(assets, "assets/disks.html", "assets/partials.html"))
+var disksTemplate = withMenu(template.ParseFS(assets, "assets/disks.html"))
 
 var disksScript = withCredentialsScript(mustRead("assets/disks.js"))
 

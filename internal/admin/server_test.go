@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/mailsvb/go-fs/internal/config"
+	"github.com/mailsvb/go-fs/internal/webui"
 )
 
 func TestStateDescribesTheFile(t *testing.T) {
@@ -248,9 +249,6 @@ func TestPageIsServed(t *testing.T) {
 		// the script and the style are there, not linked
 		"async function load()",
 		"--accent:",
-		// the way back and out, relative to the folder the page was opened in
-		`href="/sub/"`,
-		`action="/sub/?go-fs=logout"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page does not contain %q", want)
@@ -261,11 +259,11 @@ func TestPageIsServed(t *testing.T) {
 	}
 }
 
-// TestPageMenuTakesTheNav checks that the menu offers the registry and names
-// the account only when the file server said so.
+// TestPageMenuTakesTheNav checks that the menu is the one the file server
+// built for the request, labelled with this page and without a link to it.
 func TestPageMenuTakesTheNav(t *testing.T) {
 	handler, _ := testServer(t, testConfig(t))
-	page := func(nav *Nav) string {
+	page := func(nav *webui.Menu) string {
 		request := httptest.NewRequest(http.MethodGet, "/sub/?go-fs=admin", nil)
 		if nav != nil {
 			request = request.WithContext(WithNav(request.Context(), *nav))
@@ -278,9 +276,11 @@ func TestPageMenuTakesTheNav(t *testing.T) {
 		return recorder.Body.String()
 	}
 
+	const summary = `<summary class="plain" title="Admin" aria-label="Admin"><svg class="ic"><use href="#i-gear"/></svg><span class="label">Admin<`
+	// without a menu from the file server there is nothing to offer
 	bare := page(nil)
-	if !strings.Contains(bare, `<summary class="plain"><svg class="ic"><use href="#i-gear"/></svg>Admin<`) {
-		t.Error("the menu is not labelled with the page")
+	if strings.Contains(bare, `<details class="nav">`) {
+		t.Error("the page shows a menu nobody gave it")
 	}
 	if strings.Contains(bare, "</svg>Registry</a>") {
 		t.Error("the menu offers a registry nobody asked for")
@@ -288,24 +288,41 @@ func TestPageMenuTakesTheNav(t *testing.T) {
 	if strings.Contains(bare, "</svg>Trash</a>") {
 		t.Error("the menu offers a trash nobody asked for")
 	}
-	if !strings.Contains(bare, "</svg>Log out</button>") {
-		t.Error("the menu offers no way out")
-	}
 
-	full := page(&Nav{Registry: "/sub/?go-fs=registry", Trash: "/?go-fs=trash", User: "root",
-		Servers: []NavLink{{Name: "Backup", Link: "/?go-fs=remote&server=Backup&path="}}})
-	files := strings.Index(full, `</svg>Files</a>`)
-	registry := strings.Index(full, `<a href="/sub/?go-fs=registry">`)
-	server := strings.Index(full, `<a href="/?go-fs=remote&amp;server=Backup&amp;path="><svg class="ic"><use href="#i-server"/></svg>Backup</a>`)
-	trash := strings.Index(full, `<a href="/?go-fs=trash"><svg class="ic"><use href="#i-trash"/></svg>Trash</a>`)
-	logout := strings.Index(full, `</svg>Log out root</button>`)
-	if files < 0 || registry < 0 || server < 0 || trash < 0 || logout < 0 {
-		t.Fatalf("the menu lacks an item: files %d, registry %d, server %d, trash %d, logout %d",
-			files, registry, server, trash, logout)
+	full := page(&webui.Menu{Files: "/sub/", Registry: "/sub/?go-fs=registry", Disks: "/?go-fs=disks",
+		Radio: "/?go-fs=radio", Trash: "/?go-fs=trash", Admin: "/sub/?go-fs=admin", User: "root",
+		Logout: "/sub/?go-fs=logout", Servers: []webui.MenuLink{{Name: "Backup", Link: "/?go-fs=remote&server=Backup&path="}}})
+	if !strings.Contains(full, summary) {
+		t.Error("the menu is not labelled with the page")
 	}
-	if !(files < registry && registry < server && server < trash && trash < logout) {
-		t.Errorf("the items are out of order: files %d, registry %d, server %d, trash %d, logout %d",
-			files, registry, server, trash, logout)
+	if strings.Contains(full, "</svg>Admin</a>") {
+		t.Error("the admin page links to itself")
+	}
+	items := []string{
+		`<a href="/sub/"><svg class="ic"><use href="#i-folder"/></svg>Files</a>`,
+		`<a href="/sub/?go-fs=registry">`,
+		`<a href="/?go-fs=disks"><svg class="ic"><use href="#i-disk"/></svg>Disks</a>`,
+		`<a href="/?go-fs=radio"><svg class="ic"><use href="#i-radio"/></svg>Radio</a>`,
+		`<a href="/?go-fs=remote&amp;server=Backup&amp;path="><svg class="ic"><use href="#i-server"/></svg>Backup</a>`,
+		`<a href="/?go-fs=trash"><svg class="ic"><use href="#i-trash"/></svg>Trash</a>`,
+		`</svg>Log out root</button>`,
+	}
+	last := -1
+	for _, item := range items {
+		at := strings.Index(full, item)
+		if at < 0 {
+			t.Errorf("the menu lacks %s", item)
+			continue
+		}
+		if at < last {
+			t.Errorf("%s comes too early", item)
+		}
+		last = at
+	}
+	for _, icon := range []string{"i-folder", "i-box", "i-disk", "i-radio", "i-server", "i-trash", "i-gear", "i-logout"} {
+		if !strings.Contains(full, `<symbol id="`+icon+`"`) {
+			t.Errorf("the page does not define the icon %s", icon)
+		}
 	}
 }
 

@@ -152,7 +152,7 @@ type radioData struct {
 	Script  template.JS
 }
 
-var radioTemplate = withCredentials(template.ParseFS(assets, "assets/radio.html", "assets/partials.html"))
+var radioTemplate = withMenu(template.ParseFS(assets, "assets/radio.html"))
 
 var radioScript = withCredentialsScript(mustRead("assets/radio.js"))
 

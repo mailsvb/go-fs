@@ -8,6 +8,7 @@ import (
 
 	"github.com/mailsvb/go-fs/internal/admin"
 	"github.com/mailsvb/go-fs/internal/vfs"
+	"github.com/mailsvb/go-fs/internal/webui"
 )
 
 // The login and logout endpoints do not have paths of their own. Every URL
@@ -302,10 +303,10 @@ func loginPolicy(nonce string) string {
 
 // sessionViewFor is what the listing header says about who is looking at it.
 func (s *Server) sessionViewFor(set *settings, r *http.Request, cred credential) sessionView {
-	who := sessionView{
+	who := sessionView{Menu: webui.Menu{
 		Login:  loginURL(r.URL),
 		Logout: logoutURL(r.URL),
-	}
+	}}
 	registryUser := s.registrySession(set, r)
 	if s.offersRegistry(set, cred, registryUser) {
 		who.Registry = registryURL(r.URL)
@@ -319,7 +320,7 @@ func (s *Server) sessionViewFor(set *settings, r *http.Request, cred credential)
 		// while the files are not served
 		if mayBrowseRemote(cred) && filesOn(set) {
 			for _, server := range serversFor(set, cred.user) {
-				who.Servers = append(who.Servers, serverLink{Name: server.Name, Link: remoteURL(server.Name, "")})
+				who.Servers = append(who.Servers, webui.MenuLink{Name: server.Name, Link: remoteURL(server.Name, "")})
 			}
 		}
 		if offersTrash(set, cred) {
