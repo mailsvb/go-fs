@@ -195,6 +195,30 @@ function select(index) {
   Array.from(tabs.children).forEach((button, i) =>
     button.setAttribute("aria-selected", String(i === index)));
   Array.from(panels.children).forEach((section, i) => (section.hidden = i !== index));
+  reveal(tabs.children[index]);
+  const shown = panels.children[index];
+  if (shown) {
+    shown.querySelectorAll('.subtabs > [aria-selected="true"]').forEach(reveal);
+  }
+}
+
+// reveal scrolls a row of tabs sideways until the tab is in it. On a phone a
+// row is one line that scrolls rather than wraps, and the tab picked, or the
+// one the page opened on, may be beyond its edge. Only the row moves, never
+// the page.
+function reveal(button) {
+  const row = button && button.parentElement;
+  if (!row || row.scrollWidth <= row.clientWidth) {
+    return;
+  }
+  const box = row.getBoundingClientRect();
+  const tab = button.getBoundingClientRect();
+  const margin = 24;
+  if (tab.left < box.left + margin) {
+    row.scrollLeft -= box.left + margin - tab.left;
+  } else if (tab.right > box.right - margin) {
+    row.scrollLeft += tab.right - (box.right - margin);
+  }
 }
 
 function panel(section, index) {
@@ -236,6 +260,7 @@ function panel(section, index) {
     Array.from(row.children).forEach((button, j) =>
       button.setAttribute("aria-selected", String(j === i)));
     bodies.forEach((body, j) => (body.hidden = j !== i));
+    reveal(row.children[i]);
   };
   parts.forEach((part, i) => row.append(tabButton(part.key, () => show(i))));
   if (!hasOwn && section.help) {
@@ -496,6 +521,8 @@ function fieldGrid(fields, holder, section) {
       ? materialEditor(field, holder, section)
       : editor(field, holder, section ? section + "." + field.key : "");
     label.htmlFor = input.id;
+    // the value's cell, which a phone widens while it is being typed in
+    input.element.classList.add("value");
     grid.append(label, input.element, ...helpCells(field));
   });
   return grid;

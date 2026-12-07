@@ -561,6 +561,48 @@ dialog .picker .note { font-size: 0.8rem; }
 dialog .picker .note.bad { color: var(--bad); }
 .sync-view p.bad { color: var(--bad); }
 
+/* On a phone each row of tabs is one line that scrolls sideways rather than
+   wrapping into several, and the field being typed in takes the whole width
+   under its name, in type large enough that Safari does not zoom in on it. */
+@media (max-width: 40rem) {
+  header { padding: 0.75rem 1rem 0.5rem; }
+  main { padding: 1rem; }
+  .tabs, .subtabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    /* a row that scrolls clips what reaches below it, so the line under it
+       is drawn inside it, where the chosen tab covers it */
+    border-bottom: none;
+    box-shadow: inset 0 -1px var(--line);
+  }
+  .tabs::-webkit-scrollbar, .subtabs::-webkit-scrollbar { display: none; }
+  .tabs { padding: 0 1rem; }
+  .tabs button, .subtabs button { flex: none; white-space: nowrap; }
+  .tabs button[aria-selected="true"], .subtabs button { margin-bottom: 0; }
+
+  input[type="text"], input[type="password"], input[type="number"], textarea, select {
+    padding: 0.5rem 0.6rem;
+    font-size: 16px;
+  }
+  /* while a value is typed in, its name takes the line above it and the value
+     the whole line below; the help icon steps aside until it is left */
+  .fields > label:has(+ .value:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea):focus),
+  .fields > label:has(+ .value:focus-within :is(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea):focus),
+  .fields > .value:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea):focus,
+  .fields > .value:focus-within:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea):focus) {
+    grid-column: 1 / -1;
+  }
+  .fields > .value:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea):focus + .help-toggle,
+  .fields > .value:focus-within:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea):focus) + .help-toggle {
+    display: none;
+  }
+  .fields > textarea.value:focus, .fields > .value:focus-within textarea:focus { min-height: 8rem; }
+}
+
 /* On a phone a dialog is the whole screen: its form scrolls, the page behind
    it does not, and the row of buttons stays at the bottom, over what scrolls.
    A phone on its side is short rather than narrow, so it counts too. */
