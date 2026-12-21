@@ -42,7 +42,7 @@ endef
 # the platform. They are built into PKG; the packages themselves land in DIST
 # beside the release binaries.
 PKG  := build/pkg
-NFPM := go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.48.0
+NFPM := go run github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
 
 .PHONY: all build test race cover fuzz vet fmt lint clean release sign checksums version \
 	packages rpm msi-inputs docker-inputs docker viewer-deps viewer-update

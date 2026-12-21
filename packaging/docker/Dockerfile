@@ -9,13 +9,13 @@
 # ffprobe it merges and converts with, and deno, which yt-dlp solves the
 # JavaScript challenges of YouTube with. go-fs finds them on the PATH itself,
 # so the configuration names none of them.
-FROM alpine:3.24
+FROM alpine:3.25
 
 # The standalone yt-dlp for musl bundles its own Python and the scripts it runs
 # under deno, so the image needs no python3. YouTube breaks an old yt-dlp
 # quickly, so a release passes the latest version; this default is for a
 # local build.
-ARG YTDLP_VERSION=2026.10.26
+ARG YTDLP_VERSION=2026.12.12
 ARG VERSION=dev
 
 LABEL org.opencontainers.image.title="go-fs" \
