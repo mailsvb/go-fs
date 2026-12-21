@@ -61,9 +61,6 @@ type Menu struct {
 	// Trash is the link to the Trash page, empty while there is no trash and
 	// for everyone but an admin account signed in with a session.
 	Trash string
-	// Disks is the link to the Disks page, empty while there is no disks
-	// folder and for everyone but an admin account signed in with a session.
-	Disks string
 	// Radio is the link to the Radio page, empty for everyone but an
 	// account signed in with a session that may read a radio repository.
 	Radio string

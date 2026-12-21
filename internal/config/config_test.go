@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -823,6 +824,49 @@ func TestSaveWritesNoOldFolderKey(t *testing.T) {
 		again.General.BaseFolderTemp != "/temp" {
 		t.Errorf("read back %q, %q and %q", again.General.BaseFolderFiles,
 			again.General.BaseFolderRegistry, again.General.BaseFolderTemp)
+	}
+}
+
+// The NBD server and its Disks page are gone. A file that still configures them
+// loads, whatever it says about them, and the next save drops their keys.
+func TestTheKeysOfTheNBDServerAreIgnoredAndDropped(t *testing.T) {
+	folder := t.TempDir()
+	disks := filepath.Join(folder, "disks")
+	path := filepath.Join(folder, "go-fs.toml")
+	file := fmt.Sprintf("[general]\nbaseFolderFiles = %q\nbaseFolderDisks = %q\n\n"+
+		"[[users]]\nusername = \"vm\"\nnbd = true\n\n"+
+		"[nbd]\nenabled = true\nport = 0\ncert = \"no certificate\"\nallowedClients = [\"lan\"]\n",
+		filepath.Join(folder, "files"), disks)
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err != nil {
+		t.Fatalf("the file is refused: %v", err)
+	}
+	if _, err := os.Stat(disks); !os.IsNotExist(err) {
+		t.Errorf("the disks folder was made: %v", err)
+	}
+	if found := RetiredKeys([]byte(file)); len(found) != 0 {
+		t.Errorf("RetiredKeys = %q", found)
+	}
+	cfg, err := Parse([]byte(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"[nbd]", "nbd =", "baseFolderDisks"} {
+		if strings.Contains(string(saved), key) {
+			t.Errorf("the saved file still holds %s:\n%s", key, saved)
+		}
+	}
+	if _, err := Load(path); err != nil {
+		t.Errorf("the saved file is refused: %v", err)
 	}
 }
 

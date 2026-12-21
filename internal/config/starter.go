@@ -20,7 +20,6 @@ var starterEdits = map[string][][2]string{
 		{`baseFolderRegistry = "/var/lib/go-fs/registry"`, `baseFolderRegistry = "C:/ProgramData/go-fs/registry"`},
 		{`baseFolderTemp = "/var/lib/go-fs/temp"`, `baseFolderTemp = "C:/ProgramData/go-fs/temp"`},
 		{`baseFolderTrash = "/var/lib/go-fs/trash"`, `baseFolderTrash = "C:/ProgramData/go-fs/trash"`},
-		{`baseFolderDisks = "/var/lib/go-fs/disks"`, `baseFolderDisks = "C:/ProgramData/go-fs/disks"`},
 	},
 	// in a container every server listens on all its interfaces, since a
 	// published port does not reach 127.0.0.1 inside it

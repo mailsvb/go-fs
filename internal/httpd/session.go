@@ -26,11 +26,8 @@ const sessionParam = "go-fs"
 const (
 	actionLogin  = "login"
 	actionLogout = "logout"
-	// actionDisks is the Disks page. It is named here rather than beside its
-	// endpoints because a login returns to it, and this file is in every
-	// build, the ones without the page included.
-	actionDisks = "disks"
-	// actionRadio is the Radio page, named here for the same reason.
+	// actionRadio is the Radio page. It is named here rather than beside its
+	// endpoints because a login returns to it.
 	actionRadio = "radio"
 )
 
@@ -64,7 +61,7 @@ func cleanURL(u *url.URL) string {
 	query := stripped.Query()
 	query.Del(sessionParam)
 	switch then := query.Get(returnParam); then {
-	case actionRegistry, actionRemote, actionTrash, admin.ActionPage, actionDisks, actionRadio, actionProfile:
+	case actionRegistry, actionRemote, actionTrash, admin.ActionPage, actionRadio, actionProfile:
 		query.Set(sessionParam, then)
 	}
 	query.Del(returnParam)
@@ -86,10 +83,10 @@ func markedURL(u *url.URL, action string) string {
 	switch query.Get(sessionParam) {
 	case actionRegistry:
 		query.Set(returnParam, actionRegistry)
-	case actionTrash, actionRemote, admin.ActionPage, actionDisks, actionRadio, actionProfile:
-		// the Trash, a stored server, the admin interface, the Disks page,
-		// the Radio page and the Profile page are only shown to a session, so
-		// each is returned to after a login and left after a logout
+	case actionTrash, actionRemote, admin.ActionPage, actionRadio, actionProfile:
+		// the Trash, a stored server, the admin interface, the Radio page
+		// and the Profile page are only shown to a session, so each is returned
+		// to after a login and left after a logout
 		if action == actionLogin {
 			query.Set(returnParam, query.Get(sessionParam))
 		}
@@ -325,9 +322,6 @@ func (s *Server) sessionViewFor(set *settings, r *http.Request, cred credential)
 		}
 		if offersTrash(set, cred) {
 			who.Trash = trashURL()
-		}
-		if offersDisks(set, cred) {
-			who.Disks = disksURL()
 		}
 		if s.offersRadio(set, cred) {
 			who.Radio = radioURL()

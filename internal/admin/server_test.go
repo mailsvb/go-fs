@@ -289,7 +289,7 @@ func TestPageMenuTakesTheNav(t *testing.T) {
 		t.Error("the menu offers a trash nobody asked for")
 	}
 
-	full := page(&webui.Menu{Files: "/sub/", Registry: "/sub/?go-fs=registry", Disks: "/?go-fs=disks",
+	full := page(&webui.Menu{Files: "/sub/", Registry: "/sub/?go-fs=registry",
 		Radio: "/?go-fs=radio", Trash: "/?go-fs=trash", Admin: "/sub/?go-fs=admin", User: "root",
 		Logout: "/sub/?go-fs=logout", Servers: []webui.MenuLink{{Name: "Backup", Link: "/?go-fs=remote&server=Backup&path="}}})
 	if !strings.Contains(full, summary) {
@@ -301,7 +301,6 @@ func TestPageMenuTakesTheNav(t *testing.T) {
 	items := []string{
 		`<a href="/sub/"><svg class="ic"><use href="#i-folder"/></svg>Files</a>`,
 		`<a href="/sub/?go-fs=registry">`,
-		`<a href="/?go-fs=disks"><svg class="ic"><use href="#i-disk"/></svg>Disks</a>`,
 		`<a href="/?go-fs=radio"><svg class="ic"><use href="#i-radio"/></svg>Radio</a>`,
 		`<a href="/?go-fs=remote&amp;server=Backup&amp;path="><svg class="ic"><use href="#i-server"/></svg>Backup</a>`,
 		`<a href="/?go-fs=trash"><svg class="ic"><use href="#i-trash"/></svg>Trash</a>`,
@@ -319,7 +318,7 @@ func TestPageMenuTakesTheNav(t *testing.T) {
 		}
 		last = at
 	}
-	for _, icon := range []string{"i-folder", "i-box", "i-disk", "i-radio", "i-server", "i-trash", "i-gear", "i-logout"} {
+	for _, icon := range []string{"i-folder", "i-box", "i-radio", "i-server", "i-trash", "i-gear", "i-logout"} {
 		if !strings.Contains(full, `<symbol id="`+icon+`"`) {
 			t.Errorf("the page does not define the icon %s", icon)
 		}

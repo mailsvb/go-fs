@@ -44,7 +44,6 @@ func TestTheStarterOfTheMsiServesFromProgramData(t *testing.T) {
 		"registry": cfg.General.BaseFolderRegistry,
 		"temp":     cfg.General.BaseFolderTemp,
 		"trash":    cfg.General.BaseFolderTrash,
-		"disks":    cfg.General.BaseFolderDisks,
 	} {
 		if want := "C:/ProgramData/go-fs/" + key; got != want {
 			t.Errorf("the %s folder of the msi's starter is %q, want %q", key, got, want)
@@ -74,7 +73,7 @@ func TestTheStarterOfTheImageListensOnAllInterfaces(t *testing.T) {
 	}
 	for name, address := range map[string]string{
 		"ftp": cfg.FTP.Address, "sftp": cfg.SFTP.Address, "http": cfg.HTTP.Address,
-		"tftp": cfg.TFTP.Address, "nbd": cfg.NBD.Address,
+		"tftp": cfg.TFTP.Address,
 	} {
 		if address != "" {
 			t.Errorf("%s.address of the image's starter is %q, want all interfaces", name, address)

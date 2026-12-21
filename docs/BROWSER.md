@@ -112,7 +112,7 @@ loads, and says on startup that it is ignored.
 
 Whoever is signed in with a session finds **Credentials** in the menu of the
 header, just above **Log out**, on every page that has the menu: the listing,
-the registry page, the Trash, the Disks page and the admin interface. It blurs
+the registry page, the Trash and the admin interface. It blurs
 the page and opens a card the size of the login's, which asks for the current
 password and the new one twice. **Apply** changes it, **Cancel** leaves it as
 it was. The new password needs at least 8 characters, may not be the current

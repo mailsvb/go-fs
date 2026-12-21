@@ -22,7 +22,7 @@ homepage: https://github.com/mailsvb/go-fs
 license: Apache-2.0
 # the first line is the summary as well
 description: |
-  FTP, FTPS, SFTP, HTTP, HTTPS, an S3 compatible API, TFTP and NBD
+  FTP, FTPS, SFTP, HTTP, HTTPS, an S3 compatible API and TFTP
   in a single binary, configured from one TOML file, with hot reload and a
   web interface for editing it. Runs as the go-fs systemd service.
 
@@ -63,14 +63,6 @@ contents:
       group: go-fs
   # the folder of the container registry, beside the served one
   - dst: /var/lib/go-fs/registry
-    type: dir
-    file_info:
-      mode: 0750
-      owner: go-fs
-      group: go-fs
-  # the folder of the disk images of the Disks page and the nbd server,
-  # beside the served one
-  - dst: /var/lib/go-fs/disks
     type: dir
     file_info:
       mode: 0750

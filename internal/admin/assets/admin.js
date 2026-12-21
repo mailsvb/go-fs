@@ -2256,7 +2256,6 @@ function plainButton(text, onClick) {
 function accepts(kind) {
   if (kind === "certificate" || kind === "cacertificate") return ".pem,.crt,.cer,.cert";
   if (kind === "imagesigntrust") return ".pem,.crt,.cer,.cert,.pub";
-  if (kind === "crl") return ".pem,.crl";
   if (kind === "sessionsecret") return ".txt,.key";
   return ".pem,.key,.p8";
 }

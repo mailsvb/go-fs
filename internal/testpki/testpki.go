@@ -1,6 +1,5 @@
-// Package testpki makes the certificates the tests of the NBD server and its
-// configuration need: a CA, a server certificate and client certificates it
-// issues, and revocation lists. It is imported by tests alone, so none of it
+// Package testpki makes the certificates tests need: a CA, and the server and
+// client certificates it issues. It is imported by tests alone, so none of it
 // ends up in a binary.
 package testpki
 
@@ -44,15 +43,6 @@ func (p Pair) TLS(t testing.TB) tls.Certificate {
 	return certificate
 }
 
-// Options change what a certificate is issued as.
-type Options struct {
-	// NotBefore and NotAfter default to an hour ago and a day from now.
-	NotBefore, NotAfter time.Time
-	// Usage defaults to client authentication for Client and server
-	// authentication for Server.
-	Usage []x509.ExtKeyUsage
-}
-
 // NewCA makes a self-signed CA named name.
 func NewCA(t testing.TB, name string) *CA {
 	t.Helper()
@@ -80,22 +70,16 @@ func NewCA(t testing.TB, name string) *CA {
 // Server issues a server certificate for hosts, names or addresses.
 func (ca *CA) Server(t testing.TB, hosts ...string) Pair {
 	t.Helper()
-	return ca.issue(t, "server", hosts, Options{}, x509.ExtKeyUsageServerAuth)
+	return ca.issue(t, "server", hosts, x509.ExtKeyUsageServerAuth)
 }
 
 // Client issues a client certificate whose common name is name.
 func (ca *CA) Client(t testing.TB, name string) Pair {
 	t.Helper()
-	return ca.ClientWith(t, name, Options{})
+	return ca.issue(t, name, nil, x509.ExtKeyUsageClientAuth)
 }
 
-// ClientWith is Client with options.
-func (ca *CA) ClientWith(t testing.TB, name string, options Options) Pair {
-	t.Helper()
-	return ca.issue(t, name, nil, options, x509.ExtKeyUsageClientAuth)
-}
-
-func (ca *CA) issue(t testing.TB, name string, hosts []string, options Options, usage x509.ExtKeyUsage) Pair {
+func (ca *CA) issue(t testing.TB, name string, hosts []string, usage x509.ExtKeyUsage) Pair {
 	t.Helper()
 	key := newKey(t)
 	template := &x509.Certificate{
@@ -106,15 +90,6 @@ func (ca *CA) issue(t testing.TB, name string, hosts []string, options Options, 
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{usage},
 		BasicConstraintsValid: true,
-	}
-	if !options.NotBefore.IsZero() {
-		template.NotBefore = options.NotBefore
-	}
-	if !options.NotAfter.IsZero() {
-		template.NotAfter = options.NotAfter
-	}
-	if options.Usage != nil {
-		template.ExtKeyUsage = options.Usage
 	}
 	for _, host := range hosts {
 		if ip := net.ParseIP(host); ip != nil {
@@ -140,25 +115,6 @@ func (ca *CA) issue(t testing.TB, name string, hosts []string, options Options, 
 		CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
 		KeyPEM:  pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}),
 	}
-}
-
-// CRL is a revocation list of the authority that revokes revoked.
-func (ca *CA) CRL(t testing.TB, revoked ...*x509.Certificate) []byte {
-	t.Helper()
-	template := &x509.RevocationList{
-		Number:     serial(t),
-		ThisUpdate: time.Now().Add(-time.Minute),
-		NextUpdate: time.Now().Add(24 * time.Hour),
-	}
-	for _, cert := range revoked {
-		template.RevokedCertificateEntries = append(template.RevokedCertificateEntries,
-			x509.RevocationListEntry{SerialNumber: cert.SerialNumber, RevocationTime: time.Now()})
-	}
-	der, err := x509.CreateRevocationList(rand.Reader, template, ca.Cert, ca.Key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pem.EncodeToMemory(&pem.Block{Type: "X509 CRL", Bytes: der})
 }
 
 // Encode is PEM as the configuration file holds it.

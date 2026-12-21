@@ -19,7 +19,7 @@ ARG YTDLP_VERSION=2026.12.12
 ARG VERSION=dev
 
 LABEL org.opencontainers.image.title="go-fs" \
-      org.opencontainers.image.description="FTP, FTPS, SFTP, HTTP, HTTPS, an S3 compatible API, TFTP and NBD in a single binary" \
+      org.opencontainers.image.description="FTP, FTPS, SFTP, HTTP, HTTPS, an S3 compatible API and TFTP in a single binary" \
       org.opencontainers.image.source="https://github.com/mailsvb/go-fs" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}" \
@@ -55,7 +55,7 @@ COPY LICENSE /usr/share/licenses/go-fs/LICENSE
 RUN chmod 0755 /usr/bin/go-fs /usr/bin/go-fs-entrypoint \
  && chmod 0644 /usr/share/licenses/go-fs/LICENSE \
  && install -d -o go-fs -g go-fs -m 0750 /var/lib/go-fs \
- && for dir in files registry disks; do install -d -o go-fs -g go-fs -m 0750 /var/lib/go-fs/$dir; done \
+ && for dir in files registry; do install -d -o go-fs -g go-fs -m 0750 /var/lib/go-fs/$dir; done \
  && for dir in temp trash; do install -d -o go-fs -g go-fs -m 0700 /var/lib/go-fs/$dir; done
 
 # each tool once, so that an image whose tools do not start is not built
@@ -64,8 +64,8 @@ RUN go-fs -version && ffmpeg -version >/dev/null && ffprobe -version >/dev/null 
 
 USER go-fs
 VOLUME ["/var/lib/go-fs"]
-# http, https, ftp, ftps, sftp, tftp and nbd at the ports of the configuration;
+# http, https, ftp, ftps, sftp and tftp at the ports of the configuration;
 # only http is switched on
-EXPOSE 8080 8443 8021 8990 8022 8069/udp 10809
+EXPOSE 8080 8443 8021 8990 8022 8069/udp
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/bin/go-fs-entrypoint"]

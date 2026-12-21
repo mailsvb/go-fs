@@ -549,3 +549,12 @@ func forwarded(t *testing.T, server *testServer, method, path string, headers ma
 	}
 	return do(t, req)
 }
+
+func getWith(t *testing.T, server *testServer, path string, session *http.Cookie) (*http.Response, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodGet, server.url(path), nil)
+	req.Header.Set("Accept", "text/html")
+	req.AddCookie(session)
+	res := do(t, req)
+	return res, bodyOf(t, res)
+}

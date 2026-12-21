@@ -55,7 +55,7 @@ type entry struct {
 	reload  func(service.Server, env) error
 }
 
-// The places of the services in services. The FTP, SFTP, TFTP and NBD
+// The places of the services in services. The FTP, SFTP and TFTP
 // servers add themselves from a file of their own (services_ftp.go and the
 // like).
 const (
@@ -63,7 +63,6 @@ const (
 	orderSFTP
 	orderHTTP
 	orderTFTP
-	orderNBD
 	orderCleanup
 	orderRepositories
 	orderSyncs

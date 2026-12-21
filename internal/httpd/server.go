@@ -198,8 +198,6 @@ type settings struct {
 	ssh config.SSH
 	// servers are the [[servers]] entries, the hosts a send may name.
 	servers []config.Server
-	// disks is the folder of the Disks page, nil while it is off.
-	disks diskFolder
 	// registryTrusts are [[http.registry.trust]], read, and
 	// verifications what checking signatures against them came to.
 	registryTrusts []registryTrust
@@ -295,10 +293,6 @@ func newSettings(cfg config.HTTP, https config.HTTPS, sshCfg config.SSH, users [
 		}
 		proxies = append(proxies, prefix)
 	}
-	disks, err := openDisks(cfg.DisksFolder, logger)
-	if err != nil {
-		return nil, fmt.Errorf("general.baseFolderDisks: %w", err)
-	}
 	trusts, err := loadRegistryTrusts(cfg.RegistryTrust)
 	if err != nil {
 		return nil, err
@@ -311,7 +305,7 @@ func newSettings(cfg config.HTTP, https config.HTTPS, sshCfg config.SSH, users [
 		s3accounts: s3accounts, registryAccounts: registryAccounts, profileAccounts: profileAccounts, registry: store,
 		jellyfin: len(cfg.JellyfinFolders) > 0, subsonic: len(cfg.SubsonicFolders) > 0, publicPaths: public,
 		musicPaths: musicPaths, proxies: proxies, ssh: sshCfg, servers: servers,
-		disks: disks, registryTrusts: trusts, verifications: &verificationCache{},
+		registryTrusts: trusts, verifications: &verificationCache{},
 		imageSigns: signs, imageSignChecks: &imageSignCache{}}, nil
 }
 
@@ -733,12 +727,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// folder, and decides for itself who may be there
 	if action := trashPageAction(r); action != "" {
 		s.handleTrash(set, w, r, action)
-		return
-	}
-
-	// so does the Disks page, whose disks are no files of the served folder
-	if action := disksPageAction(r); action != "" {
-		s.handleDisks(set, w, r, action)
 		return
 	}
 

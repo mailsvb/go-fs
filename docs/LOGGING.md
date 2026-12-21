@@ -75,7 +75,7 @@ Things worth knowing when reading a log:
 ## The debug trace
 
 At `debug` every record of a server names it with `service=` (`http`, `ftp`,
-`sftp`, `tftp`, `nbd`, `repositories`, `syncs`), and what crosses an
+`sftp`, `tftp`, `repositories`, `syncs`), and what crosses an
 interface is a pair of records, `<` for what came in and `>` for what went
 out:
 
@@ -85,11 +85,10 @@ out:
 | `ftp <`, `ftp >` | every command and reply, AUTH and an ABOR during a transfer included; `conn open` and `conn closed` for each data connection, with the bytes in each direction |
 | `sftp <`, `sftp >`, `ssh <` | every request and how it ended; the SSH handshake with both versions and the key exchange, cipher and MAC agreed; global requests such as keepalives |
 | `tftp <`, `tftp >` | every request, OACK and ERROR with its options; of DATA and ACK the first block, the last, every retransmission and every duplicate ACK, which is what tells how a transfer went without a line per block |
-| `nbd <`, `nbd >` | every option and reply of the handshake; every request with its command, cookie, offset and length, and its answer with the error and the duration |
 | `file <op>` | every file go-fs opens, creates, lists, reads, writes, renames, removes or changes, with the path, what the call knows for free (size, mode, flags, bytes, entries, the target of a rename) and the error |
 | `store <op>` | every read and write of the persistent data file, with the bucket, the key and the size |
 | `exec start`, `exec exit` | every program go-fs runs (yt-dlp, ffmpeg, the probes of `general.tools`, the check of a downloaded update): path, arguments, PID, how it ended, the time and the CPU it took; `yt-dlp >` and `ffmpeg >` are the lines they print |
-| `syscall <name>` | holes punched and ranges zeroed in disk images, extents asked for, fsync, sparse copies, free space, the exec into an update, the signals subscribed to |
+| `syscall <name>` | free space, the exec into an update, the signals subscribed to |
 | `out http >`, `out http <` | every request go-fs sends: to another registry, a URL fetched, Artifactory, a Sonos speaker, GitHub for an update; `peer=` names which |
 | `remote <op>` | every login to a stored server, the unlocking of a vault, and every operation on it, on the host and in the vault, with the SSH handshake or the SMB session under it |
 | `ssdp <`, `ssdp >` | the search for Sonos speakers on every interface and every answer |
@@ -101,7 +100,7 @@ key of a share link, an S3 signature, the `Authorization` header (only its
 scheme is kept), cookies (only their names are kept) and the arguments a
 program is given to log in with are shown as `***`, in URLs, headers and the
 lines a program prints alike. Bodies are never written, only their size and
-type, and neither is what a disk image or a file holds. The configuration in
+type, and neither is what a file holds. The configuration in
 effect is written once at startup as `configuration in effect`, with every
 key that holds a credential masked.
 

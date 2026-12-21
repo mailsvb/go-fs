@@ -29,9 +29,8 @@ allowWrite = true
 
 Without a section, a server keeps its defaults: only HTTP is on, every server
 listens on `127.0.0.1` alone, and the ports are 8021 for FTP, 8990 for FTPS,
-8022 for SFTP, 8080 for HTTP, 8443 for HTTPS, 8069 for TFTP and 10809 for
-NBD. `address = ""`
-listens on every interface.
+8022 for SFTP, 8080 for HTTP, 8443 for HTTPS and 8069 for TFTP.
+`address = ""` listens on every interface.
 
 `general.baseFolderFiles` is the folder every server serves: FTP, SFTP, HTTP,
 S3, WebDAV and TFTP all see the same tree, all but a folder `.go-fs` at its top,
@@ -46,22 +45,16 @@ and belongs on the same filesystem as `general.baseFolderFiles` so finishing
 an upload is a rename. `general.baseFolderTrash` is where the HTTP server puts
 what it deletes, see [The trash](BROWSER.md#the-trash); it is off while it is empty,
 must not overlap any of the others, and belongs on the same filesystem as
-`general.baseFolderFiles` as well. `general.baseFolderDisks` holds the VM
-disk images of the Disks page and the NBD server, see
-[VM disks over NBD](NBD.md); it is off while it is empty, the Disks page is
-there only while `[nbd]` is enabled, and it must not overlap
-any of the others either, since nothing but the Disks page and the NBD server
-may touch a running VM's disk. These are the only folders: no server has a
+`general.baseFolderFiles` as well. These are the only folders: no server has a
 folder of its own, and only an account can be pointed elsewhere, see
 [Accounts](#accounts).
 
-The starter file keeps all five in one place:
+The starter file keeps all four in one place:
 
 ```toml
 [general]
 baseFolderFiles = "/var/lib/go-fs/files"
 baseFolderRegistry = "/var/lib/go-fs/registry"
-baseFolderDisks = "/var/lib/go-fs/disks"
 baseFolderTemp = "/var/lib/go-fs/temp"
 baseFolderTrash = "/var/lib/go-fs/trash"
 trashRetentionDays = 30
@@ -70,7 +63,7 @@ trashRetentionDays = 30
 Each has to be an absolute path. One that is not there is made when go-fs
 starts, reloads the file or saves it from the admin interface, with every
 folder above it, as `mkdir -p` would: it belongs to the user go-fs runs as,
-with mode `0750` for the files, the registry and the disks and `0700` for the temp
+with mode `0750` for the files and the registry and `0700` for the temp
 folder and the trash, and `0755` for a folder made above them. A folder that is there
 already is left as it is. go-fs has to be allowed to write to the folder it
 makes them in, and `/var/lib` belongs to root: the rpm makes `/var/lib/go-fs`
@@ -414,7 +407,7 @@ data connection owes nothing on the control one.
 | `http.auth.loginAttempts`, `http.auth.loginLockout` | `5`, `60` | an address that sends five wrong passwords in a minute is refused for a minute, at once |
 | `http.main.trustedProxies` | `[]` | a forwarded address, and a forwarded `https`, is believed only from a proxy listed here |
 | `users[].ftp`, `users[].sftp`, `users[].http`, `users[].s3` | `false` | an account logs in only to the servers it switches on |
-| `http.services.files` | `true` | the http server serves the folder it is given; switched off it keeps the registry, the admin interface and the Disks page, and serves none of the files, by no way in; the Trash page goes with the files |
+| `http.services.files` | `true` | the http server serves the folder it is given; switched off it keeps the registry and the admin interface, and serves none of the files, by no way in; the Trash page goes with the files |
 | `http.services.enableS3` | `true` | the S3 API is there wherever the HTTP server is, and serves only the accounts that set `s3` |
 | `http.services.jellyfinDiscovery` | `false` | answering broadcasts opens a UDP port on every interface, so being found on the network is switched on deliberately |
 | `http.services.sonos` | `false` | playing on a speaker hands it a link that fetches the file without an account, and searches the network by multicast, or else tries port 1400 on its addresses, so it is switched on deliberately; a token plays only with `allowSonos`, or `allowHomeAssistant` from the repositories that set `homeAssistant` |

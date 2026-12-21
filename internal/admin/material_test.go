@@ -67,10 +67,6 @@ func TestSchemaMarksTheKeyMaterial(t *testing.T) {
 		"https.key":                        config.KindTLSKey,
 		"sftp.hostkey":                     config.KindSSHKey,
 		"http.auth.httpSessionTokenSecret": config.KindSessionSecret,
-		"nbd.cert":                         config.KindCertificate,
-		"nbd.key":                          config.KindTLSKey,
-		"nbd.clientCA":                     config.KindCertificateAuthority,
-		"nbd.clientCRL":                    config.KindCRL,
 	}
 
 	// a table nested in a section, [http.auth], is walked as a section of its
@@ -93,12 +89,8 @@ func TestSchemaMarksTheKeyMaterial(t *testing.T) {
 			if field.Upload == config.KindCertificate && field.Pair == "" && !field.NoGenerate {
 				t.Errorf("%s.%s has no private key to generate with it", sec.Key, field.Key)
 			}
-			// a private key is masked, a certificate, a CA and a
-			// revocation list are not
-			public := field.Upload == config.KindCertificate ||
-				field.Upload == config.KindCertificateAuthority || field.Upload == config.KindCRL
-			if wantSecret := !public; //
-			wantSecret != (field.Kind == kindSecret) {
+			// a private key is masked, a certificate is not
+			if wantSecret := field.Upload != config.KindCertificate; wantSecret != (field.Kind == kindSecret) {
 				t.Errorf("%s.%s has kind %q", sec.Key, field.Key, field.Kind)
 			}
 		}

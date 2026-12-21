@@ -42,7 +42,6 @@ func (u User) LogValue() slog.Value {
 		slog.Bool("ftp", u.FTP),
 		slog.Bool("sftp", u.SFTP),
 		slog.Bool("http", u.HTTP),
-		slog.Bool("nbd", u.NBD),
 		slog.Bool("s3", u.S3))
 }
 

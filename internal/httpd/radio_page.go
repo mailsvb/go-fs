@@ -20,7 +20,7 @@ import (
 // The Radio page keeps the internet radio stations of the radio
 // repositories: it lists each repository's stations with their logos, and
 // adds, edits and removes them. It is served under the go-fs marker like the
-// Disks page, and decides for itself who may be there: the session of an
+// Trash page, and decides for itself who may be there: the session of an
 // account that may read the folder of a radio repository. Adding a station
 // takes the right to create files there, editing one the right to overwrite
 // them, and removing one the right to delete them, as the files would.

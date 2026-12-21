@@ -421,10 +421,6 @@ func material(name string) string {
 		return config.KindSessionSecret
 	case "signingkey":
 		return config.KindPGPKey
-	case "clientca":
-		return config.KindCertificateAuthority
-	case "clientcrl":
-		return config.KindCRL
 	}
 	return ""
 }
@@ -437,14 +433,9 @@ var materialAt = map[string]string{
 }
 
 // uploadOnly is the key material go-fs must not make up, by its path in the
-// file, with what its empty box says. The NBD server's certificate has to come
-// from the CA its clients are given, which one generated here never does, and
-// the CA and its revocation list are by their nature someone else's.
+// file, with what its empty box says: the certificates of a CA are by their
+// nature someone else's.
 var uploadOnly = map[string]string{
-	"nbd.cert":      "required: the server's certificate, issued by your CA for the host QEMU connects to",
-	"nbd.key":       "required: the private key of that certificate",
-	"nbd.clientCA":  "required: the certificate of the CA client certificates are issued by",
-	"nbd.clientCRL": "empty: no client certificate is revoked",
 	"http.registry.imagesign.certificates": "required unless verifyChain is off: paste the PEM of the CA " +
 		"certificates and Ed25519 public keys signatures are checked against, or upload a file",
 }

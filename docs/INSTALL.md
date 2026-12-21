@@ -55,7 +55,6 @@ the same page. A downloaded rpm of a release installs too, with
 | `/var/lib/go-fs/go-fs.toml` | the configuration, owned by the `go-fs` account, mode `0600`, and `go-fs.db` beside it |
 | `/var/lib/go-fs/files` | the folder the configuration serves |
 | `/var/lib/go-fs/registry` | the folder of the container registry |
-| `/var/lib/go-fs/disks` | the disk images of the Disks page and the NBD server |
 | `/var/lib/go-fs/temp` | where uploads are staged until they are finished |
 | `/var/lib/go-fs/trash` | the trash, what is deleted over HTTP and WebDAV |
 | `/usr/share/go-fs/go-fs.toml` | the starter configuration the install copies |
@@ -112,7 +111,6 @@ passed on to go-fs, such as `-logfile`.
 | `/var/lib/go-fs/go-fs.toml` | the configuration, and `go-fs.db` beside it |
 | `/var/lib/go-fs/files` | the folder the configuration serves |
 | `/var/lib/go-fs/registry` | the folder of the container registry |
-| `/var/lib/go-fs/disks` | the disk images of the Disks page and the NBD server |
 | `/var/lib/go-fs/trash` | the trash, what is deleted over HTTP and WebDAV |
 
 `/var/lib/go-fs` is the image's one volume. Mount a folder there, never the
@@ -209,7 +207,6 @@ msiexec /x go-fs-<version>-x64.msi /qn
 | `C:\ProgramData\go-fs\go-fs.toml` | the configuration |
 | `C:\ProgramData\go-fs\files` | the folder the configuration serves |
 | `C:\ProgramData\go-fs\registry` | the folder of the container registry |
-| `C:\ProgramData\go-fs\disks` | the disk images of the Disks page and the NBD server |
 | `C:\ProgramData\go-fs\temp` | where uploads are staged until they are finished |
 | `C:\ProgramData\go-fs\trash` | the trash, what is deleted over HTTP and WebDAV |
 | `C:\ProgramData\go-fs\logs\go-fs.log` | the log, rotated at 10 MiB, five old files kept |

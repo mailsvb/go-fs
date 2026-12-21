@@ -14,9 +14,8 @@
   configuration of the msi, both of which make msi-inputs builds. Everything
   but the binary is kept in C:\ProgramData\go-fs: the first install copies
   the configuration there as go-fs.toml, serving C:\ProgramData\go-fs\files,
-  with its container registry in C:\ProgramData\go-fs\registry, its disk
-  images in C:\ProgramData\go-fs\disks, its uploads staged in
-  C:\ProgramData\go-fs\temp, what is deleted kept in
+  with its container registry in C:\ProgramData\go-fs\registry, its uploads
+  staged in C:\ProgramData\go-fs\temp, what is deleted kept in
   C:\ProgramData\go-fs\trash and its log in C:\ProgramData\go-fs\logs.
 
   Run interactively, the installer shows a welcome page, a page to start the
@@ -125,7 +124,6 @@
       <Directory Id="DATAFOLDER" Name="go-fs">
         <Directory Id="FILESFOLDER" Name="files" />
         <Directory Id="REGISTRYFOLDER" Name="registry" />
-        <Directory Id="DISKSFOLDER" Name="disks" />
         <Directory Id="TEMPFOLDER" Name="temp" />
         <Directory Id="TRASHFOLDER" Name="trash" />
         <Directory Id="LOGFOLDER" Name="logs" />
@@ -138,7 +136,6 @@
       <ComponentRef Id="Configuration" />
       <ComponentRef Id="FilesFolder" />
       <ComponentRef Id="RegistryFolder" />
-      <ComponentRef Id="DisksFolder" />
       <ComponentRef Id="TempFolder" />
       <ComponentRef Id="TrashFolder" />
       <ComponentRef Id="LogFolder" />
@@ -194,11 +191,6 @@
     </Component>
     <!-- the folder of the container registry, which the configuration names -->
     <Component Id="RegistryFolder" Directory="REGISTRYFOLDER" Guid="0858F146-76D9-454B-B13F-F6E6C70BBAD5" Permanent="yes">
-      <CreateFolder />
-    </Component>
-    <!-- the folder of the disk images of the Disks page and the nbd server,
-         which the configuration names -->
-    <Component Id="DisksFolder" Directory="DISKSFOLDER" Guid="41B858B9-C445-47BB-B547-E73030E5E501" Permanent="yes">
       <CreateFolder />
     </Component>
     <!-- the folder uploads are staged in, which the configuration names -->

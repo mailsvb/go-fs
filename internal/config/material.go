@@ -33,6 +33,9 @@ const (
 	KindCertificate = "certificate"
 	KindTLSKey      = "tlskey"
 	KindSSHKey      = "sshkey"
+	// KindCertificateAuthority is the certificate of a CA, or of several. It
+	// is uploaded, never generated.
+	KindCertificateAuthority = "cacertificate"
 	// KindSessionSecret is the odd one out: it is not PEM but raw random
 	// bytes, base64 of them, because it is a symmetric key rather than
 	// anything with a structure. It is here all the same, so that the web
@@ -57,8 +60,6 @@ func Decode(kind, value string) ([]byte, error) {
 		return DecodeSessionSecret(value)
 	case KindCertificateAuthority:
 		return DecodeCertificateAuthority(value)
-	case KindCRL:
-		return DecodeCRL(value)
 	case KindImageSignTrust:
 		return DecodeImageSignTrust(value)
 	default:
@@ -177,6 +178,53 @@ func DecodeCertificate(value string) ([]byte, error) {
 		return nil, errors.New("holds no certificate")
 	}
 	return decoded, nil
+}
+
+// DecodeCertificateAuthority decodes a configured CA bundle: one certificate
+// or several, every one of them a CA's.
+func DecodeCertificateAuthority(value string) ([]byte, error) {
+	decoded, err := DecodeCertificate(value)
+	if err != nil {
+		return nil, err
+	}
+	for rest := decoded; len(rest) > 0; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		certificate, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("cannot be parsed: %w", err)
+		}
+		if !certificate.BasicConstraintsValid || !certificate.IsCA {
+			return nil, fmt.Errorf("holds the certificate of %q, which is not a CA's", subjectName(certificate))
+		}
+	}
+	return decoded, nil
+}
+
+// ParseCertificateAuthorities is DecodeCertificateAuthority with the
+// certificates parsed.
+func ParseCertificateAuthorities(value string) ([]*x509.Certificate, error) {
+	decoded, err := DecodeCertificateAuthority(value)
+	if err != nil {
+		return nil, err
+	}
+	var authorities []*x509.Certificate
+	for rest := decoded; len(rest) > 0; {
+		var block *pem.Block
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+		certificate, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("cannot be parsed: %w", err)
+		}
+		authorities = append(authorities, certificate)
+	}
+	return authorities, nil
 }
 
 // DecodePrivateKey decodes a configured private key. A key protected by a
@@ -305,8 +353,6 @@ func Describe(kind, value string) string {
 		return describeSessionSecret(value)
 	case KindCertificateAuthority:
 		return describeCertificateAuthority(value)
-	case KindCRL:
-		return describeCRL(value)
 	case KindImageSignTrust:
 		return describeImageSignTrust(value)
 	default:
@@ -350,4 +396,31 @@ func describePrivateKey(value string) string {
 	}
 	block, _ := pem.Decode(decoded)
 	return strings.ToLower(block.Type)
+}
+
+func describeCertificateAuthority(value string) string {
+	authorities, err := ParseCertificateAuthorities(value)
+	if err != nil {
+		return "this value " + err.Error()
+	}
+	names := make([]string, 0, len(authorities))
+	for _, authority := range authorities {
+		name := fmt.Sprintf("%s, expires %s", subjectName(authority), authority.NotAfter.Format(time.DateOnly))
+		if time.Now().After(authority.NotAfter) {
+			name += " (expired)"
+		}
+		names = append(names, name)
+	}
+	if len(names) == 1 {
+		return "CA " + names[0]
+	}
+	return fmt.Sprintf("%d CAs: %s", len(names), strings.Join(names, "; "))
+}
+
+// subjectName is what a certificate is called in a message.
+func subjectName(certificate *x509.Certificate) string {
+	if certificate.Subject.CommonName != "" {
+		return certificate.Subject.CommonName
+	}
+	return certificate.Subject.String()
 }

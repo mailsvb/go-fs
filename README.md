@@ -21,8 +21,8 @@ HTTP server serves to its admins.
 - **More than a file server.** An OCI container registry, rpm and F-Droid
   repositories that update themselves, a music library that Jellyfin and
   OpenSubsonic clients play from, internet radio stations kept on a Radio
-  page, a Home Assistant card that plays both on Sonos speakers and controls
-  them, and VM disks that QEMU attaches over NBD.
+  page, and a Home Assistant card that plays both on Sonos speakers and
+  controls them.
 - **A real browser UI.** A built-in viewer for PDF, Word, Excel, PowerPoint,
   text and images that needs nothing from the web, video playback, an audio
   player that keeps playing while you browse, play on Sonos speakers, share
@@ -90,7 +90,6 @@ or on the admin page. Every key is explained in
 | [Install and run](docs/INSTALL.md) | rpm, msi, command line flags, persistent data, self-update |
 | [Configuration](docs/CONFIGURATION.md) | folders, reloading, accounts, admin interface, defaults, TLS |
 | [Protocols](docs/PROTOCOLS.md) | FTP, SFTP, HTTP, WebDAV, bearer tokens, S3, TFTP, supported standards |
-| [VM disks over NBD](docs/NBD.md) | the Disks page, certificates, QEMU and libvirt, space and locking |
 | [Container registry](docs/REGISTRY.md) | pushing and pulling images, multi-platform tags |
 | [Repositories](docs/REPOSITORIES.md) | rpm and F-Droid repositories, Jellyfin and OpenSubsonic music libraries, radio repositories and the Radio page |
 | [Home Assistant](docs/HOMEASSISTANT.md) | the go-fs card: radio and music on Sonos speakers, controlling the speakers, the API |

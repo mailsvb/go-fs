@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mailsvb/go-fs/internal/testpki"
 )
 
 // selfSigned makes a certificate and its key as the file holds them. The
@@ -211,5 +213,16 @@ func TestValidateChecksTheWholePair(t *testing.T) {
 	cfg.FTPS.Cert, cfg.FTPS.Key = key, cert
 	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "ftps.cert") {
 		t.Errorf("a swapped pair was not reported: %v", err)
+	}
+}
+
+// The CA of a registry server is uploaded as one, and described by its name.
+func TestACertificateAuthorityIsDescribed(t *testing.T) {
+	ca := testpki.NewCA(t, "lab CA")
+	if got := Describe(KindCertificateAuthority, testpki.Encode(ca.CertPEM)); !strings.HasPrefix(got, "CA lab CA, expires") {
+		t.Errorf("the CA is described as %q", got)
+	}
+	if _, err := Decode(KindCertificateAuthority, testpki.Encode(ca.Client(t, "vm").CertPEM)); err == nil {
+		t.Error("a client certificate is taken for a CA")
 	}
 }
