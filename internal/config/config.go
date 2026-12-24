@@ -47,6 +47,7 @@ type Config struct {
 	FTP     FTP     `toml:"ftp"`
 	FTPS    FTPS    `toml:"ftps"`
 	SFTP    SFTP    `toml:"sftp"`
+	SMB     SMB     `toml:"smb"`
 	HTTP    HTTP    `toml:"http"`
 	HTTPS   HTTPS   `toml:"https"`
 	TFTP    TFTP    `toml:"tftp"`
@@ -246,11 +247,12 @@ type User struct {
 	Username string `toml:"username"`
 	Password string `toml:"password"`
 
-	// FTP, SFTP and HTTP are the servers this account may log in to, each off
-	// unless it is switched on. An entry that enables none is an account
+	// FTP, SFTP, SMB and HTTP are the servers this account may log in to, each
+	// off unless it is switched on. An entry that enables none is an account
 	// nobody can use, which is a way to keep one without serving it.
 	FTP  bool `toml:"ftp,omitempty"`
 	SFTP bool `toml:"sftp,omitempty"`
+	SMB  bool `toml:"smb,omitempty"`
 	HTTP bool `toml:"http,omitempty"`
 	// S3 lets the account use the S3 API of the HTTP server, with its username
 	// as the access key and its password as the secret key. It is independent
@@ -264,18 +266,18 @@ type User struct {
 	Registry bool `toml:"registry,omitempty"`
 
 	// Basefolder is the folder this account sees on FTP and SFTP instead of
-	// the server's own. HTTP scopes an account by Paths instead and ignores
-	// it.
+	// the server's own, and on SMB as its only share, named after it. HTTP
+	// scopes an account by Paths instead and ignores it.
 	Basefolder string `toml:"basefolder,omitempty"`
 	// Paths are regular expressions matched against an HTTP request path,
 	// after it has been normalized, so that ".." cannot be used to slip past
-	// one. An HTTP account with no pattern can reach nothing; FTP and SFTP
-	// ignore them.
+	// one. An HTTP account with no pattern can reach nothing; FTP, SFTP and
+	// SMB ignore them.
 	Paths []string `toml:"paths,omitempty"`
 
 	// AllowLoginWithoutPassword accepts the account on FTP with any password
-	// or none. SSH and HTTP have no anonymous login, so it means nothing
-	// there.
+	// or none. SFTP, SMB and HTTP have no anonymous login, so it means
+	// nothing there.
 	AllowLoginWithoutPassword *bool `toml:"allowLoginWithoutPassword,omitempty"`
 	// AuthorizedKeys are SSH public keys in authorized_keys format, one entry
 	// per line as ssh-keygen writes them. They are how an SFTP account logs in
@@ -830,11 +832,12 @@ func FindServer(servers []Server, name string) (Server, bool) {
 	return Server{}, false
 }
 
-// FTPUsers, SFTPUsers, HTTPUsers and S3Users are the entries a server serves:
+// FTPUsers, SFTPUsers, SMBUsers, HTTPUsers and S3Users are the entries a server serves:
 // the ones that switch it on. Each server is handed its own list, so it never
 // sees an account that is not meant for it.
 func (c Config) FTPUsers() []User  { return c.usersFor(func(u User) bool { return u.FTP }) }
 func (c Config) SFTPUsers() []User { return c.usersFor(func(u User) bool { return u.SFTP }) }
+func (c Config) SMBUsers() []User  { return c.usersFor(func(u User) bool { return u.SMB }) }
 func (c Config) HTTPUsers() []User { return c.usersFor(func(u User) bool { return u.HTTP }) }
 func (c Config) S3Users() []User   { return c.usersFor(func(u User) bool { return u.S3 }) }
 
@@ -939,6 +942,59 @@ type SFTP struct {
 	// LoginFailureDelay is the delay in seconds before a wrong password is
 	// answered, which slows down guessing.
 	LoginFailureDelay int `toml:"loginFailureDelay"`
+}
+
+// SMB configures the SMB server, the file sharing of Windows, macOS and iOS,
+// by SMB 2.1 to 3.1.1. Its accounts are the entries of [[users]] that set
+// smb; each of them logs in with its password.
+type SMB struct {
+	Enabled bool `toml:"enabled"`
+	Port    int  `toml:"port"`
+	// Address is the interface the listener binds to. Empty binds every one.
+	Address string `toml:"address"`
+	// Basefolder is general.baseFolderFiles and TrashFolder is
+	// general.baseFolderTrash, which Resolved hands the server. They are no
+	// keys of the section.
+	Basefolder  string `toml:"-"`
+	TrashFolder string `toml:"-"`
+
+	// RequireEncryption turns away every client that does not encrypt, which
+	// takes SMB 3. Without it a client may also use SMB 2.1, or not encrypt;
+	// every message is signed either way.
+	RequireEncryption bool `toml:"requireEncryption"`
+	// Bonjour announces the server on the local network, by multicast DNS.
+	Bonjour bool `toml:"bonjour"`
+	// Name is what the server calls itself, to a client that logs in and over
+	// Bonjour. Empty is the name of the host.
+	Name string `toml:"name"`
+
+	MaxConnections int `toml:"maxConnections"`
+	// IdleTimeout is the number of seconds without any request after which a
+	// connection is closed, 0 disables it.
+	IdleTimeout int `toml:"idleTimeout"`
+	// LoginFailureDelay is the delay in seconds before a wrong password is
+	// answered, which slows down guessing.
+	LoginFailureDelay int `toml:"loginFailureDelay"`
+
+	// Shares are what the server offers. Without any there is one, named
+	// files, which is the whole served folder.
+	Shares []SMBShare `toml:"shares"`
+}
+
+// SMBShare is a folder of the served folder that the SMB server offers by a
+// name of its own.
+type SMBShare struct {
+	// Name is what a client connects to, as in smb://host/name.
+	Name string `toml:"name"`
+	// Folder is the path of the share in the served folder, / for all of it.
+	Folder string `toml:"folder"`
+	// ReadOnly refuses every change on the share, whatever rights an account
+	// has.
+	ReadOnly bool `toml:"readOnly,omitempty"`
+	// AllowedUsers are the accounts, by username, that see the share: none
+	// listed is every account that sets smb. What they may do in it is
+	// decided by the rights of the account.
+	AllowedUsers []string `toml:"allowedUsers,omitempty"`
 }
 
 // HTTP configures the HTTP file server: browsing and downloading with GET,
@@ -1300,6 +1356,14 @@ func Default() Config {
 			IdleTimeout:       600,
 			LoginFailureDelay: 1,
 		},
+		SMB: SMB{
+			Port:              8445,
+			Address:           "127.0.0.1",
+			RequireEncryption: true,
+			MaxConnections:    10,
+			IdleTimeout:       600,
+			LoginFailureDelay: 1,
+		},
 		HTTP: HTTP{
 			HTTPMain: HTTPMain{
 				Enabled:              true,
@@ -1645,6 +1709,8 @@ func Load(path string) (Config, error) {
 func (c Config) Resolved() Config {
 	c.FTP.Basefolder = c.General.BaseFolderFiles
 	c.SFTP.Basefolder = c.General.BaseFolderFiles
+	c.SMB.Basefolder = c.General.BaseFolderFiles
+	c.SMB.TrashFolder = c.General.BaseFolderTrash
 	c.HTTP.Basefolder = c.General.BaseFolderFiles
 	c.TFTP.Basefolder = c.General.BaseFolderFiles
 	c.HTTP.RegistryBaseFolder = c.General.BaseFolderRegistry
@@ -1770,7 +1836,7 @@ func (c Config) Validate() error {
 			return fmt.Errorf("general.cleanup[%d].keep cannot be negative", i)
 		}
 	}
-	if !c.ftpOn() && !c.sftpOn() && !c.HTTP.Enabled && !c.HTTPS.Enabled && !c.tftpOn() {
+	if !c.ftpOn() && !c.sftpOn() && !c.smbOn() && !c.HTTP.Enabled && !c.HTTPS.Enabled && !c.tftpOn() {
 		return errors.New("no server is enabled, nothing to do")
 	}
 	// every server serves this one folder, so whichever is on needs it
@@ -1802,6 +1868,16 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
+	// the shares are checked whether or not the server is on, as the accounts
+	// are
+	if err := c.SMB.validateShares(); err != nil {
+		return err
+	}
+	if c.smbOn() {
+		if err := c.SMB.validate(); err != nil {
+			return err
+		}
+	}
 	if c.HTTP.Enabled || c.HTTPS.Enabled {
 		if err := c.validateHTTP(); err != nil {
 			return err
@@ -1815,9 +1891,10 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// ftpOn, sftpOn and tftpOn report a server that is enabled.
+// ftpOn, sftpOn, smbOn and tftpOn report a server that is enabled.
 func (c Config) ftpOn() bool  { return c.FTP.Enabled || c.FTPS.Enabled }
 func (c Config) sftpOn() bool { return c.SFTP.Enabled }
+func (c Config) smbOn() bool  { return c.SMB.Enabled }
 func (c Config) tftpOn() bool { return c.TFTP.Enabled }
 
 // validateUsers checks the account list. The rules that hold for every entry
@@ -1828,6 +1905,7 @@ func (c Config) tftpOn() bool { return c.TFTP.Enabled }
 // the server is switched on.
 func (c Config) validateUsers() error {
 	seen := map[string]bool{}
+	smbSeen := map[string]string{}
 	for i, user := range c.Users {
 		where := fmt.Sprintf("users[%d]", i)
 		if user.Username == "" {
@@ -1843,7 +1921,7 @@ func (c Config) validateUsers() error {
 
 		ftp := user.FTP
 		sftp := user.SFTP
-		if (ftp || sftp) && user.Basefolder != "" {
+		if (ftp || sftp || user.SMB) && user.Basefolder != "" {
 			if err := checkFolder(where+".basefolder", user.Basefolder); err != nil {
 				return err
 			}
@@ -1863,6 +1941,11 @@ func (c Config) validateUsers() error {
 			if user.Password == "" && len(user.AuthorizedKeys) == 0 {
 				return fmt.Errorf("%s %q has neither a password nor an authorized key, "+
 					"so it could never log in to sftp", where, user.Username)
+			}
+		}
+		if user.SMB {
+			if err := checkSMBUser(where, user, smbSeen); err != nil {
+				return err
 			}
 		}
 		if user.HTTP || user.S3 {

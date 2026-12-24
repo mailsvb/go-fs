@@ -1,6 +1,6 @@
 # Protocols
 
-What each server speaks and how to set it up: FTP, SFTP, HTTP, WebDAV, S3 and TFTP.
+What each server speaks and how to set it up: FTP, SFTP, SMB, HTTP, WebDAV, S3 and TFTP.
 
 Every server serves the same tree, and none of them shows or reaches a folder
 `.go-fs` at its top, which go-fs keeps for the fixed content it serves over
@@ -133,6 +133,111 @@ it is several times faster than AES-GCM.
 The cipher matters less than the round trip: the SSH library keeps the window
 of a channel at 2 MB, so one transfer moves at most 2 MB per round trip, about
 40 MB/s at 50 ms of latency.
+
+## SMB
+
+SMB is the file sharing of Windows, macOS, iOS and iPadOS: the served folder
+opens in the Files app of an iPhone, in Finder and in Explorer with nothing to
+install.
+
+```toml
+[[users]]
+username = "john"
+password = "doe"
+smb = true
+allowUserFileRetrieve = true
+
+[smb]
+enabled = true
+address = ""
+port = 445                 # 8445 when absent, see below
+
+[[smb.shares]]
+name = "music"
+folder = "/music"          # a path in the served folder
+readOnly = true
+allowedUsers = ["john"]    # empty: every account that sets smb
+```
+
+The accounts are the `[[users]]` entries that set `smb = true`. Each needs a
+password: there is no guest login, SSH keys do not apply, and
+`allowLoginWithoutPassword` means nothing here. SMB does not tell upper from
+lower case in a username, so two such accounts may not differ in that alone.
+
+### Shares
+
+A client connects to a share, a folder of the served folder by a name. Without
+any `[[smb.shares]]` there is one, `files`, which is the whole of it. A share
+narrows what an account may do and never widens it: `allowedUsers` says who
+sees it, `readOnly` refuses every change, and for everything else the
+[rights of the account](CONFIGURATION.md#accounts) decide, as on the other
+servers. A share whose folder is missing is not offered, which the log says.
+
+An account with a `basefolder` of its own sees none of these. It sees one
+share, named after it, which is that folder.
+
+### Connecting
+
+- **iPhone and iPad:** Files → **⋯** → Connect to Server, `smb://host`, then
+  Registered User with the name and password
+- **macOS Finder:** Go → Connect to Server (⌘K), `smb://host`, or
+  `smb://host:8445/files` on another port
+- **Windows Explorer:** `\\host\files` in the address bar, or This PC → Map
+  network drive
+- **Linux:** `smb://host/files` in GNOME Files, or
+  `smbclient -p 8445 //host/files -U john`
+
+**The port is best 445.** Clients expect SMB there, and not all of them can be
+told another:
+
+- macOS connects to any port, but asks for the list of shares on 445 only. On
+  another port, name the share in the address: `smb://host:8445/files`.
+- Explorer has no place for a port. Recent versions of Windows can map a share
+  on another one from the command line, with
+  `net use Z: \\host\files /tcpport:8445`; older ones do not know that switch.
+
+Whether go-fs can have port 445 depends on where it runs:
+
+| go-fs on | Port 445 |
+|---|---|
+| Linux, from the rpm | works, the service may bind ports below 1024 |
+| Docker | publish it: `-p 445:8445` |
+| macOS | only with File Sharing off in System Settings |
+| Windows | normally taken by Windows itself |
+
+With `bonjour = true` the server announces itself, its port included, on the
+local network by the name in `name`, and Finder lists it under Network. A
+container reaches the network that way only with `--network host`. If macOS
+asks whether go-fs may find devices on the local network, allow it.
+
+### Encryption
+
+Every message is signed, and by default everything after the login is
+encrypted as well, which takes SMB 3: Windows 8, macOS 10.10 or iOS 13 and
+later. A client that cannot is refused. `requireEncryption = false` also lets
+in SMB 2.1, for an old television or scanner; what such a client transfers can
+be read on the way. SMB 1 is never spoken.
+
+### What to know
+
+- **Deleting moves to the [trash](BROWSER.md#the-trash)** while
+  `general.baseFolderTrash` is set, as over HTTP. An account whose `basefolder`
+  lies outside the served folder deletes for good, since the trash has no place
+  for it.
+- **An open folder keeps up with changes.** What is done over SMB shows at
+  once, and what comes in another way within about two seconds; the latter only
+  for the folder itself, not for those below it.
+- **An account that may create but not overwrite** can fill a file it made, or
+  one that is empty, since Finder and Explorer make a file first and write it
+  after. It cannot change it later.
+- **Case does not matter in a name**, on a filesystem that tells it apart too.
+  Characters Windows does not allow, such as `:` and `?`, are shown the way
+  macOS stores them on such a share.
+- **macOS keeps extended attributes in files that begin with `._`**, as over
+  WebDAV, since the server offers no alternate data streams.
+- **Locks hold among SMB clients**, not against WebDAV or the other servers.
+- Time Machine, Active Directory logins, durable handles and leases are not
+  supported.
 
 ## HTTP
 
@@ -429,7 +534,7 @@ What a token may do is set on its own entry:
   controls every speaker go-fs finds, whatever its `paths`. Controlling the
   speakers needs `http.services.sonos`.
 
-Only the HTTP server accepts tokens. FTP, SFTP and TFTP never see them.
+Only the HTTP server accepts tokens. FTP, SFTP, SMB and TFTP never see them.
 
 A token is not a session, so it cannot open the admin interface. It also
 counts in the login lock: an unknown token is counted as a wrong password.
@@ -583,6 +688,14 @@ XPWD XRMD
 truncate, directory listing, stat, rename, remove, mkdir, rmdir and setstat.
 Creating symbolic links is refused, because a link is the one thing that could
 point out of the base folder.
+
+**SMB** — SMB 2.1, 3.0, 3.0.2 and 3.1.1 over TCP ([MS-SMB2]), with NTLMv2 in
+SPNEGO: signing with HMAC-SHA256 and AES-CMAC, encryption with AES-128 and
+AES-256 in GCM and CCM, preauthentication integrity, reads and writes of up to
+1 MB, compound requests, share modes, byte range locks, change notification,
+server-side copy, and the list of shares over `srvsvc`. Not implemented are
+SMB 1, Kerberos, guest logins, alternate data streams, oplocks and leases,
+durable handles, multichannel, compression, and changing who may access a file.
 
 **HTTP** — `GET` for downloads and a browsable listing, `PUT` for
 `application/octet-stream` (or no `Content-Type`, as `curl -T` sends) and multipart uploads, `DELETE` for a file or an

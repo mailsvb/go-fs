@@ -123,7 +123,7 @@ guessing exactly as a failed login does.
 The start page at `/` offers a **Profile** tile beside the others, which opens
 the same card over the start page (`?go-fs=profile`). It is there for the
 accounts that may use nothing else here: **any account with a password may log
-in to it**, one that sets only `ftp`, `sftp` or `s3` too. Such an account's
+in to it**, one that sets only `ftp`, `sftp`, `smb` or `s3` too. Such an account's
 session reaches the Profile page and nothing else, and a login it makes
 anywhere lands there. Because Profile is a tile of its own, a server that only
 serves the files now shows the start page rather than going straight to their
@@ -162,7 +162,7 @@ each why it is still there. Escape clears the selection.
 
 ## The trash
 
-What is deleted over HTTP or HTTPS is not removed but moved to
+What is deleted over HTTP, HTTPS or [SMB](PROTOCOLS.md#smb) is not removed but moved to
 `general.baseFolderTrash`: **Delete** in the listing, a `DELETE`, a WebDAV
 client deleting a file or a folder or replacing one with `MOVE` or `COPY`, and
 S3's `DeleteObject` and `DeleteObjects`, and a file a
@@ -175,8 +175,8 @@ when `general.baseFolderTrash` is empty.
 
 An account that sets `isAdmin` and has logged in through the browser finds
 **Trash** in the menu of the header, just above **Admin**, while the files are
-served: with `http.services.files = false` nothing lands in the trash and
-nothing can go back, so the page is not there. It shows the trash
+served: with `http.services.files = false` the HTTP server puts nothing in the
+trash and nothing can go back, so the page is not there. It shows the trash
 the way the listing shows a folder, with when each entry was deleted.
 **Restore** in the row menu of a file or a folder moves it back to where it was
 deleted from, making the folders above it that are gone. A file that is in its
@@ -189,7 +189,9 @@ page, any other session is `403`, and the trash does not depend on
 
 Once an hour, what has been in the trash longer than `general.trashRetentionDays`
 (30 by default) is deleted for good and logged; `0` keeps it until it is
-deleted on the page. When each path was deleted is kept in
+deleted on the page. It is the HTTP server that does so, so with
+`http.main.enabled` and `https.enabled` both off, what SMB clients and syncs
+delete stays in the trash. When each path was deleted is kept in
 `<trash>/.go-fs-trash.json`.
 
 ## Viewing a file
@@ -340,7 +342,7 @@ likes. They load their parts by paths relative to their own, which a query on
 a path of the served folder, as every other endpoint is, cannot give them.
 
 So a folder `.go-fs` at the top of `general.baseFolderFiles` is go-fs's own, on
-every protocol: HTTP, WebDAV and S3, FTP, SFTP and TFTP neither show it nor let
+every protocol: HTTP, WebDAV and S3, FTP, SFTP, SMB and TFTP neither show it nor let
 anyone create, read, change or remove anything in it, in any spelling the
 filesystem takes for it, nor through a link to it. A sync of the whole served
 folder leaves it out on both sides. A folder of that name further down is an

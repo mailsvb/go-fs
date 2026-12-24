@@ -1,5 +1,5 @@
 // Package trash keeps general.baseFolderTrash: what is deleted over the http
-// server, or by a sync, is moved there rather than removed, at the path it had
+// or the smb server, or by a sync, is moved there rather than removed, at the path it had
 // in the served folder, so that an administrator can restore it from the
 // Trash page.
 //
@@ -13,7 +13,7 @@
 // that no entry covers, which is only what was put there by hand, counts from
 // its modification time instead. Every change to the trash is made under
 // Lock, which is also what keeps the index whole; it is one for the whole
-// process, since the http server and the syncs move into the same trash.
+// process, since these servers and the syncs move into the same trash.
 package trash
 
 import (

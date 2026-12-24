@@ -236,8 +236,8 @@ A server that is there for its registry alone sets
 `http.services.files = false`. The http server then answers nothing of
 `general.baseFolderFiles`, no listing, no file, no WebDAV, S3 or share link, and
 the page at `/` offers the **Registry** and, where an account sets `isAdmin`,
-**Admin** instead of **Files**, to a visitor and a session alike. ftp, sftp and
-tftp keep their own switches.
+**Admin** instead of **Files**, to a visitor and a session alike. ftp, sftp, smb
+and tftp keep their own switches.
 
 What is served:
 

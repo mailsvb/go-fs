@@ -48,7 +48,7 @@ time=2026-09-17T14:32:09.789+02:00 level=INFO msg="ftp data connection failed" c
 Things worth knowing when reading a log:
 
 - **A refused password is `info`**, under `ftp login refused`, `sftp login
-  refused` and `http login refused`, with the account name and the address it
+  refused`, `smb login refused` and `http login refused`, with the account name and the address it
   came from. The reason — no such account, wrong password, an account that
   only has keys — is only in the `debug` trace, since the client is never told
   either. An SSH key that is not authorized is `debug` too, with its
@@ -59,6 +59,11 @@ Things worth knowing when reading a log:
   the two ends. `mode=passive` means the client could not reach a port in
   `passiveMinPort`–`passiveMaxPort`; `mode=active` means the server could not
   reach the client. See [The FTP data channel](PROTOCOLS.md#the-ftp-data-channel).
+- **`smb client has no version in common`** is a client too old for
+  `smb.requireEncryption`; `smb share refused` is a share that is not there or
+  that the account does not see. macOS and Windows write several files for one
+  that is copied, those that begin with `._` among them, so one copy may show as
+  more than one `smb upload`.
 - **`tftp request refused`** names the file and the reason, since TFTP has no
   login and a client that "cannot get the file" is otherwise invisible.
   `tftp transfer failed` says how far a transfer got and why it stopped.
@@ -75,7 +80,7 @@ Things worth knowing when reading a log:
 ## The debug trace
 
 At `debug` every record of a server names it with `service=` (`http`, `ftp`,
-`sftp`, `tftp`, `repositories`, `syncs`), and what crosses an
+`sftp`, `smb`, `tftp`, `repositories`, `syncs`), and what crosses an
 interface is a pair of records, `<` for what came in and `>` for what went
 out:
 
@@ -84,6 +89,7 @@ out:
 | `http <`, `http >` | every request: method, URL, host, protocol, the whole header, TLS version, cipher, server name and ALPN; the answer: status, header, bytes sent, bytes of the body read, duration. `req=` numbers the request, and every record written while it is served carries the same number, the files it touched among them |
 | `ftp <`, `ftp >` | every command and reply, AUTH and an ABOR during a transfer included; `conn open` and `conn closed` for each data connection, with the bytes in each direction |
 | `sftp <`, `sftp >`, `ssh <` | every request and how it ended; the SSH handshake with both versions and the key exchange, cipher and MAC agreed; global requests such as keepalives |
+| `smb <`, `smb >` | every request and how it ended, with its message number, by which an answer that comes later is told; `smb request refused, the account lacks the right` names the right |
 | `tftp <`, `tftp >` | every request, OACK and ERROR with its options; of DATA and ACK the first block, the last, every retransmission and every duplicate ACK, which is what tells how a transfer went without a line per block |
 | `file <op>` | every file go-fs opens, creates, lists, reads, writes, renames, removes or changes, with the path, what the call knows for free (size, mode, flags, bytes, entries, the target of a rename) and the error |
 | `store <op>` | every read and write of the persistent data file, with the bucket, the key and the size |

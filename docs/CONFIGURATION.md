@@ -1,9 +1,10 @@
 # Configuration
 
 One TOML file with a `[general]` section, its `[general.ssh]` and `[general.tools]` tables and
-`[[general.cleanup]]` list, a `[[users]]` list, an `[ftp]`, an `[ftps]`, an `[sftp]`, an `[http]`
-section with its `[http.main]`, `[http.connection]`, `[http.auth]` and `[http.services]` tables, an
-`[https]` and a `[tftp]` section.
+`[[general.cleanup]]` list, a `[[users]]` list, an `[ftp]`, an `[ftps]`, an `[sftp]`, an `[smb]`
+section with its `[[smb.shares]]` list, an `[http]` section with its `[http.main]`,
+`[http.connection]`, `[http.auth]` and `[http.services]` tables, an `[https]` and a `[tftp]`
+section.
 Every key is optional and keeps the documented default when absent, so a
 working file can be this short:
 
@@ -29,10 +30,10 @@ allowWrite = true
 
 Without a section, a server keeps its defaults: only HTTP is on, every server
 listens on `127.0.0.1` alone, and the ports are 8021 for FTP, 8990 for FTPS,
-8022 for SFTP, 8080 for HTTP, 8443 for HTTPS and 8069 for TFTP.
+8022 for SFTP, 8445 for SMB, 8080 for HTTP, 8443 for HTTPS and 8069 for TFTP.
 `address = ""` listens on every interface.
 
-`general.baseFolderFiles` is the folder every server serves: FTP, SFTP, HTTP,
+`general.baseFolderFiles` is the folder every server serves: FTP, SFTP, SMB, HTTP,
 S3, WebDAV and TFTP all see the same tree, all but a folder `.go-fs` at its top,
 which go-fs keeps for itself (see [The folder `/.go-fs`](BROWSER.md#the-folder-go-fs))
 and which no sync, repository or account folder may be in. `general.baseFolderRegistry` is the
@@ -42,8 +43,8 @@ staged until it is whole — a chunked upload, a conditional `PUT`, an S3 object
 fetch — and a `go-fs-uploads` folder under the OS's temp directory while it is
 empty; it must not overlap either of the other two or an account's folder,
 and belongs on the same filesystem as `general.baseFolderFiles` so finishing
-an upload is a rename. `general.baseFolderTrash` is where the HTTP server puts
-what it deletes, see [The trash](BROWSER.md#the-trash); it is off while it is empty,
+an upload is a rename. `general.baseFolderTrash` is where the HTTP and SMB servers put
+what they delete, see [The trash](BROWSER.md#the-trash); it is off while it is empty,
 must not overlap any of the others, and belongs on the same filesystem as
 `general.baseFolderFiles` as well. These are the only folders: no server has a
 folder of its own, and only an account can be pointed elsewhere, see
@@ -180,7 +181,7 @@ What happens depends on what changed:
 | Changed | Effect |
 |---|---|
 | accounts, permissions, paths, limits, timeouts, the cleanup list | applied to the running server, **nothing is dropped** — a download in flight finishes |
-| a port, a TLS certificate, an SSH host key | that one server is restarted and its connections drop; the other four are untouched |
+| a port, a TLS certificate, an SSH host key | that one server is restarted and its connections drop; the others are untouched |
 | `general.baseFolderFiles` | every server is restarted |
 | `general.baseFolderTemp` | applied to the next upload, nothing is restarted |
 | `general.baseFolderTrash`, `general.trashRetentionDays` | applied to the next delete and the next hourly sweep, nothing is restarted |
@@ -206,7 +207,7 @@ listens on all interfaces.
 
 Accounts are one `[[users]]` table each, and every server draws from the same
 list: an account is configured once, with one password, and says which servers
-it may log in to with `ftp = true`, `sftp = true` and `http = true`, whether
+it may log in to with `ftp = true`, `sftp = true`, `smb = true` and `http = true`, whether
 it may use the [S3 API](PROTOCOLS.md#s3) with `s3 = true`, and whether it may push to the
 [container registry](REGISTRY.md#container-registry) with `registry = true`, each off
 unless set. There is no built-in account, so a name that is not listed cannot
@@ -221,7 +222,7 @@ for nothing else. The change rewrites the account's `password` line in this
 file, keeping the rest of it as it is, and applies the file at once; see
 [Changing your password](BROWSER.md#changing-your-password).
 
-Each account may have its own `basefolder`, which FTP and SFTP serve instead of
+Each account may have its own `basefolder`, which FTP, SFTP and SMB serve instead of
 `general.baseFolderFiles`; HTTP scopes an account by `paths` instead. `allowLoginWithoutPassword`
 is read by FTP alone, `authorizedKeys` by SFTP alone and `paths` by HTTP and S3;
 the servers a key does not apply to ignore it. The container registry reads
@@ -240,17 +241,20 @@ Every right an account has is granted explicitly — `allowUserFileCreate`,
 `allowUserFolderCreate` and `allowUserFolderDelete` all deny when they are not
 set, so an account that lists none of them can log in and look around and
 nothing more. The rights are one set that holds on every server the account
-uses: `allowUserFileDelete = true` lets it delete over FTP, SFTP and HTTP alike.
+uses: `allowUserFileDelete = true` lets it delete over FTP, SFTP, SMB and HTTP alike.
+A [share of SMB](PROTOCOLS.md#shares) can narrow them further, never widen them.
 
 An operation that does two things needs both rights, and no right reaches
 further than its name says:
 
 | Operation | Needs |
 |---|---|
-| `RMD`, `XRMD`, SFTP `rmdir`, HTTP `DELETE` of a folder | `allowUserFolderDelete`, and the folder has to be empty |
+| `RMD`, `XRMD`, SFTP and SMB `rmdir`, HTTP `DELETE` of a folder | `allowUserFolderDelete`, and the folder has to be empty |
 | `RMDA` | `allowUserFolderDelete` **and** `allowUserFileDelete`, since what it removes is files |
-| `RNFR`/`RNTO`, SFTP rename, HTTP `MOVE` | `allowUserFileCreate` **and** `allowUserFileDelete`: a rename makes one name and unmakes another |
+| `RNFR`/`RNTO`, SFTP and SMB rename, HTTP `MOVE` | `allowUserFileCreate` **and** `allowUserFileDelete`: a rename makes one name and unmakes another |
 | `MFMT`, `SITE CHMOD`, SFTP setstat | `allowUserFileOverwrite`, since they change the file |
+| SMB setting a file's times | `allowUserFileOverwrite`, or having just made the file; without it they are taken and not kept, so that a copy does not fail |
+| SMB writing a file that is empty | `allowUserFileCreate`, since clients make a file first and fill it after |
 | HTTP `PUT` of a new name | `allowUserFileCreate` |
 | HTTP `PUT` over a file that exists | `allowUserFileOverwrite`; without it the name is taken |
 | HTTP `MKCOL` | `allowUserFolderCreate` |
@@ -380,7 +384,7 @@ written says so before anything is edited.
 
 ## Bind addresses and stalled transfers
 
-`ftp.address`, `sftp.address`, `http.main.address` and `tftp.address` name the
+`ftp.address`, `sftp.address`, `smb.address`, `http.main.address` and `tftp.address` name the
 interface each server binds to. They default to `127.0.0.1`, which only the
 machine itself can reach; empty binds to all interfaces. The FTP one
 covers the passive data ports too, so they follow the control port onto the same
@@ -406,7 +410,7 @@ data connection owes nothing on the control one.
 | `ftp.loginFailureDelay` | `1` | a wrong password is answered after a second, which slows guessing |
 | `http.auth.loginAttempts`, `http.auth.loginLockout` | `5`, `60` | an address that sends five wrong passwords in a minute is refused for a minute, at once |
 | `http.main.trustedProxies` | `[]` | a forwarded address, and a forwarded `https`, is believed only from a proxy listed here |
-| `users[].ftp`, `users[].sftp`, `users[].http`, `users[].s3` | `false` | an account logs in only to the servers it switches on |
+| `users[].ftp`, `users[].sftp`, `users[].smb`, `users[].http`, `users[].s3` | `false` | an account logs in only to the servers it switches on |
 | `http.services.files` | `true` | the http server serves the folder it is given; switched off it keeps the registry and the admin interface, and serves none of the files, by no way in; the Trash page goes with the files |
 | `http.services.enableS3` | `true` | the S3 API is there wherever the HTTP server is, and serves only the accounts that set `s3` |
 | `http.services.jellyfinDiscovery` | `false` | answering broadcasts opens a UDP port on every interface, so being found on the network is switched on deliberately |
@@ -415,9 +419,11 @@ data connection owes nothing on the control one.
 | `http.services.webdav` | `false` | a WebDAV client deletes folders recursively and moves across them, so mounting the folder as a drive is switched on deliberately |
 | `users[].allowUser*` | `false` | an account is granted only the rights its table lists |
 | `http.main.enabled` | `true` | the one server that is on, so the admin interface can be reached to set up the rest |
-| `ftp.enabled`, `ftps.enabled`, `sftp.enabled`, `https.enabled`, `tftp.enabled` | `false` | each server is switched on deliberately |
-| `ftp.address`, `sftp.address`, `http.main.address`, `tftp.address` | `127.0.0.1` | nothing is reachable from another host until an address says so |
-| `ftp.port`, `ftps.port`, `sftp.port`, `http.main.port`, `https.port`, `tftp.port` | `8021`, `8990`, `8022`, `8080`, `8443`, `8069` | above 1024, so no privileges are needed |
+| `ftp.enabled`, `ftps.enabled`, `sftp.enabled`, `smb.enabled`, `https.enabled`, `tftp.enabled` | `false` | each server is switched on deliberately |
+| `ftp.address`, `sftp.address`, `smb.address`, `http.main.address`, `tftp.address` | `127.0.0.1` | nothing is reachable from another host until an address says so |
+| `ftp.port`, `ftps.port`, `sftp.port`, `smb.port`, `http.main.port`, `https.port`, `tftp.port` | `8021`, `8990`, `8022`, `8445`, `8080`, `8443`, `8069` | above 1024, so no privileges are needed |
+| `smb.requireEncryption` | `true` | nothing that is transferred can be read on the way; every current client encrypts |
+| `smb.bonjour` | `false` | the server tells the local network about itself only when asked to |
 | `tftp.allowWrite` | `false` | read only unless switched on |
 | `tftp.maxBlockSize` | `1468` | keeps a block inside a typical ethernet MTU so datagrams are not IP fragmented |
 | `tftp.maxTimeout` | `60` | a client cannot negotiate a retransmit interval that pins a transfer slot |

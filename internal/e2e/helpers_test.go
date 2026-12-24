@@ -30,10 +30,13 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/cloudsoda/go-smb2"
+
 	"github.com/mailsvb/go-fs/internal/config"
 	"github.com/mailsvb/go-fs/internal/ftp"
 	"github.com/mailsvb/go-fs/internal/httpd"
 	sftpd "github.com/mailsvb/go-fs/internal/sftp"
+	smbd "github.com/mailsvb/go-fs/internal/smb"
 )
 
 // right names one of the allowUser* switches of an account.
@@ -64,6 +67,7 @@ func account(name, password string, rights ...right) config.User {
 		FTP:      true,
 		SFTP:     true,
 		S3:       true,
+		SMB:      true,
 		Paths:    []string{"^/.*"},
 	}
 	for _, r := range rights {
@@ -107,9 +111,10 @@ type cluster struct {
 	http *httpd.Server
 	ftp  *ftp.Server
 	sftp *sftpd.Server
+	smb  *smbd.Server
 }
 
-// newCluster starts HTTP, FTP and SFTP on ephemeral ports over one fresh
+// newCluster starts HTTP, FTP, SFTP and SMB on ephemeral ports over one fresh
 // folder with the given accounts. tune may change the configuration before
 // the servers start.
 func newCluster(t *testing.T, users []config.User, tune func(*config.Config)) *cluster {
@@ -144,6 +149,12 @@ func newCluster(t *testing.T, users []config.User, tune func(*config.Config)) *c
 	cfg.SFTP.Basefolder = base
 	cfg.SFTP.LoginFailureDelay = 0
 
+	cfg.SMB.Enabled = true
+	cfg.SMB.Port = 0
+	cfg.SMB.Basefolder = base
+	cfg.SMB.TrashFolder = ""
+	cfg.SMB.LoginFailureDelay = 0
+
 	if tune != nil {
 		tune(&cfg)
 	}
@@ -164,16 +175,20 @@ func newCluster(t *testing.T, users []config.User, tune func(*config.Config)) *c
 	if err != nil {
 		t.Fatalf("sftp.New: %v", err)
 	}
+	windows, err := smbd.New(cfg.SMB, cfg.SMBUsers(), log)
+	if err != nil {
+		t.Fatalf("smb.New: %v", err)
+	}
 	for name, server := range map[string]interface {
 		Start(context.Context) error
 		Shutdown(context.Context) error
-	}{"http": web, "ftp": files, "sftp": secure} {
+	}{"http": web, "ftp": files, "sftp": secure, "smb": windows} {
 		if err := server.Start(ctx); err != nil {
 			t.Fatalf("%s Start: %v", name, err)
 		}
 		t.Cleanup(func() { _ = server.Shutdown(context.Background()) })
 	}
-	c := &cluster{base: base, cfg: cfg, http: web, ftp: files, sftp: secure}
+	c := &cluster{base: base, cfg: cfg, http: web, ftp: files, sftp: secure, smb: windows}
 	c.mkdir(t, share)
 	return c
 }
@@ -197,6 +212,9 @@ func (c *cluster) reload(t *testing.T, users []config.User) {
 	}
 	if err := c.sftp.Reload(c.cfg.SFTP, c.cfg.General.SSH, c.cfg.SFTPUsers()); err != nil {
 		t.Fatalf("sftp Reload: %v", err)
+	}
+	if err := c.smb.Reload(c.cfg.SMB, c.cfg.SMBUsers()); err != nil {
+		t.Fatalf("smb Reload: %v", err)
 	}
 }
 
@@ -288,6 +306,7 @@ var protocols = []struct {
 	{"ftp", loginFTP},
 	{"sftp", loginSFTP},
 	{"s3", loginS3},
+	{"smb", loginSMB},
 }
 
 // ---- HTTP
@@ -697,3 +716,48 @@ func loginHTTPSession(t *testing.T, c *cluster, name, password string) (*httpCli
 	}
 	return nil, fmt.Errorf("the login form handed out no session token: %s", res.Status)
 }
+
+// ---- SMB
+
+type smbClient struct {
+	*smb2.Share
+}
+
+func loginSMB(t *testing.T, c *cluster, name, password string) (client, error) {
+	t.Helper()
+	share, err := mountSMB(t, c, name, password, config.DefaultSMBShare)
+	if err != nil {
+		return nil, err
+	}
+	return &smbClient{share}, nil
+}
+
+func mountSMB(t *testing.T, c *cluster, name, password, share string) (*smb2.Share, error) {
+	t.Helper()
+	address := net.JoinHostPort("127.0.0.1", portOf(c.smb.Addr()))
+	conn, err := net.DialTimeout("tcp", address, 5*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	session, err := (&smb2.Dialer{Initiator: &smb2.NTLMInitiator{User: name, Password: password}}).
+		DialConn(t.Context(), conn, address)
+	if err != nil {
+		return nil, err
+	}
+	return session.WithContext(context.Background()).Mount(share)
+}
+
+// smbPath is a path as SMB has it: below the share and with backslashes.
+func smbPath(path string) string {
+	return strings.ReplaceAll(strings.TrimPrefix(path, "/"), "/", `\`)
+}
+
+func (c *smbClient) get(path string) ([]byte, error) { return c.ReadFile(smbPath(path)) }
+func (c *smbClient) put(path string, content []byte) error {
+	return c.WriteFile(smbPath(path), content, 0o644)
+}
+func (c *smbClient) remove(path string) error     { return c.Remove(smbPath(path)) }
+func (c *smbClient) mkdir(path string) error      { return c.Mkdir(smbPath(path), 0o755) }
+func (c *smbClient) rmdir(path string) error      { return c.Remove(smbPath(path)) }
+func (c *smbClient) rename(from, to string) error { return c.Rename(smbPath(from), smbPath(to)) }

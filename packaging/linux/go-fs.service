@@ -1,5 +1,5 @@
 [Unit]
-Description=go-fs file server (FTP, FTPS, SFTP, HTTP, HTTPS, S3, TFTP)
+Description=go-fs file server (FTP, FTPS, SFTP, SMB, HTTP, HTTPS, S3, TFTP)
 Documentation=https://github.com/mailsvb/go-fs
 After=network-online.target
 Wants=network-online.target

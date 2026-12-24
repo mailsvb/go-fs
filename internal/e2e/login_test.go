@@ -24,6 +24,10 @@ func TestCredentialsAreCheckedOnEveryProtocol(t *testing.T) {
 				{"JOHN", "doe"},
 				{"nobody", "doe"},
 			} {
+				if proto.name == "smb" && wrong.name == "JOHN" {
+					// NTLM takes no notice of the case of a name
+					continue
+				}
 				if _, err := proto.login(t, c, wrong.name, wrong.password); err == nil {
 					t.Errorf("%q/%q was let in", wrong.name, wrong.password)
 				}
@@ -32,7 +36,7 @@ func TestCredentialsAreCheckedOnEveryProtocol(t *testing.T) {
 	}
 }
 
-// ftp, sftp, http and s3 switch an account on for one protocol each; an
+// ftp, sftp, smb, http and s3 switch an account on for one protocol each; an
 // account that one of them leaves off does not exist there at all. http and
 // s3 are served by the same server and are still two switches.
 func TestProtocolSwitchesAreIndependent(t *testing.T) {
@@ -42,12 +46,13 @@ func TestProtocolSwitchesAreIndependent(t *testing.T) {
 		user.FTP = protocol == "ftp"
 		user.SFTP = protocol == "sftp"
 		user.S3 = protocol == "s3"
+		user.SMB = protocol == "smb"
 		return user
 	}
 	c := newCluster(t, []config.User{only("webonly", "http"), only("ftponly", "ftp"),
-		only("sftponly", "sftp"), only("s3only", "s3")}, nil)
+		only("sftponly", "sftp"), only("s3only", "s3"), only("smbonly", "smb")}, nil)
 
-	for _, user := range []string{"webonly", "ftponly", "sftponly", "s3only"} {
+	for _, user := range []string{"webonly", "ftponly", "sftponly", "s3only", "smbonly"} {
 		for _, proto := range protocols {
 			want := strings.HasPrefix(user, proto.name) || (user == "webonly" && proto.name == "http")
 			_, err := proto.login(t, c, user, "secret")

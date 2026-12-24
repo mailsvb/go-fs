@@ -22,7 +22,7 @@ homepage: https://github.com/mailsvb/go-fs
 license: Apache-2.0
 # the first line is the summary as well
 description: |
-  FTP, FTPS, SFTP, HTTP, HTTPS, an S3 compatible API and TFTP
+  FTP, FTPS, SFTP, SMB, HTTP, HTTPS, an S3 compatible API and TFTP
   in a single binary, configured from one TOML file, with hot reload and a
   web interface for editing it. Runs as the go-fs systemd service.
 

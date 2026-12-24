@@ -44,7 +44,7 @@
 <?define Product = go-fs?>
 <?define UpgradeCode = 703FFA44-28B3-48C3-AB59-2D180F83AAD9?>
 <?define LightUpgradeCode = 9E605789-09D0-4960-8BC1-3EFD8753FE84?>
-<?define Serves = FTP, FTPS, SFTP, HTTP, HTTPS, S3 and TFTP?>
+<?define Serves = FTP, FTPS, SFTP, SMB, HTTP, HTTPS, S3 and TFTP?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util"
      xmlns:fw="http://wixtoolset.org/schemas/v4/wxs/firewall">

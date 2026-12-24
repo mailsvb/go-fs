@@ -12,7 +12,7 @@
 
 # What every server shares.
 [general]
-# The folder every server serves: ftp, sftp, http, s3, webdav and tftp alike.
+# The folder every server serves: ftp, sftp, smb, http, s3, webdav and tftp alike.
 # It has to be an absolute path, and is made with mode 0750 when it is not
 # there.
 baseFolderFiles = "/var/lib/go-fs/files"
@@ -35,16 +35,17 @@ baseFolderRegistry = "/var/lib/go-fs/registry"
 # finishing an upload is a fast rename rather than a slow or failing
 # cross-device copy. It is made with mode 0700 when it is not there.
 baseFolderTemp = "/var/lib/go-fs/temp"
-# Where a file or a folder deleted over the http or https server goes instead
-# of being removed: by the listing, by a webdav client, or by s3. It keeps the
-# path it had under baseFolderFiles, and an administrator restores it or
-# deletes it for good on the Trash page. Deleting the same path again replaces
-# what the trash held for it. ftp, sftp and tftp still delete for good. Empty
-# turns the trash off, and the http server deletes for good as well. It must
-# neither be nor hold nor lie inside baseFolderFiles, baseFolderRegistry,
-# baseFolderTemp or the basefolder of an account. Keep it on the same
-# filesystem as baseFolderFiles so a delete is a fast rename rather than a
-# copy. It is made with mode 0700 when it is not there.
+# Where a file or a folder deleted over the http, https or smb server goes
+# instead of being removed: by the listing, by a webdav client, by s3, or in
+# Finder and Explorer. It keeps the path it had under baseFolderFiles, and an
+# administrator restores it or deletes it for good on the Trash page. Deleting
+# the same path again replaces what the trash held for it. ftp, sftp and tftp
+# still delete for good. Empty turns the trash off, and the http and smb
+# servers delete for good as well. It must neither be nor hold nor lie inside
+# baseFolderFiles, baseFolderRegistry, baseFolderTemp or the basefolder of an
+# account. Keep it on the same filesystem as baseFolderFiles so a delete is a
+# fast rename rather than a copy. It is made with mode 0700 when it is not
+# there.
 baseFolderTrash = "/var/lib/go-fs/trash"
 # Days something stays in the trash before it is deleted for good, checked
 # every hour. 0 keeps it until it is deleted on the Trash page.
@@ -202,6 +203,7 @@ isAdmin = true
 # that switches none on is kept without being served.
 # ftp = true
 # sftp = true
+# smb = true
 # http = true
 # Let this account use the S3 API of the http server (see http.services.enableS3), with
 # the username as the access key and the password as the secret key. It is
@@ -213,8 +215,8 @@ isAdmin = true
 # http.registry.anonymousRead is off. It is independent of http; the paths
 # and rights below do not apply to it.
 # registry = true
-# own folder for this account on ftp and sftp, general.baseFolderFiles when
-# empty
+# own folder for this account on ftp, sftp and smb, general.baseFolderFiles
+# when empty; on smb it is the only share the account sees, named after it
 # basefolder = "/var/lib/go-fs/files/john"
 # What this account may reach over http: regular expressions matched against
 # the request path after it has been normalized, so ".." cannot be used to
@@ -222,8 +224,8 @@ isAdmin = true
 # path is the bucket and the key, so s3://docs/a.txt is matched as
 # /docs/a.txt, the same file http serves at that path.
 # paths = ["^/.*"]
-# accept this account on ftp without a password, off by default. SSH and HTTP
-# have no anonymous login, so it does nothing there.
+# accept this account on ftp without a password, off by default. SFTP, SMB and
+# HTTP have no anonymous login, so it does nothing there.
 # allowLoginWithoutPassword = false
 # SSH public keys this account may log in to sftp with, one entry per line as
 # ssh-keygen writes them: the whole content of an id_*.pub file.
@@ -640,6 +642,54 @@ maxConnections = 10
 idleTimeout = 600
 # seconds to wait before answering a wrong password
 loginFailureDelay = 1
+
+# The SMB server, the file sharing of Windows, macOS and iOS. Its accounts are
+# the [[users]] entries that set smb = true, which log in with their password.
+# Off unless switched on.
+[smb]
+enabled = false
+
+# The port of SMB is 445, and some clients cannot be told another one. Binding
+# it needs the privilege for ports below 1024, and the host must not share
+# files itself: Windows always holds the port, macOS while File Sharing is on.
+port = 8445
+# interface to bind to, empty binds to all; 127.0.0.1 is reachable from this
+# host alone
+address = "127.0.0.1"
+
+# Turn away every client that does not encrypt, which takes SMB 3 and with it
+# any current Windows, macOS, iOS or Linux. false also lets in SMB 2.1, and a
+# client that does not encrypt; every message is signed either way.
+requireEncryption = true
+
+# Announce the server on the local network (Bonjour), so that Finder shows it
+# without an address typed in.
+bonjour = false
+# what the server calls itself, there and to a client that logs in; empty is
+# the name of the host
+name = ""
+
+# maximum simultaneous connections
+maxConnections = 10
+# seconds without any request after which a connection is closed, 0 disables;
+# most clients connect again by themselves
+idleTimeout = 600
+# seconds to wait before answering a wrong password
+loginFailureDelay = 1
+
+# What the server offers. Without any there is one share named files, which is
+# the whole served folder. An account with a basefolder of its own sees none of
+# these: it sees one share, named after it, which is that folder.
+# [[smb.shares]]
+# what a client connects to, as in smb://host/music
+# name = "music"
+# the path of the share in the served folder, "/" for all of it
+# folder = "/music"
+# refuse every change on this share, whatever rights an account has
+# readOnly = true
+# The accounts that see this share, by username, every account that sets smb
+# when empty. What they may do in it is decided by the rights of the account.
+# allowedUsers = ["john"]
 
 # The HTTP file server: browse and download with GET, upload with PUT, remove
 # with DELETE. Access has two layers. Every request needs an account, except a

@@ -17,9 +17,9 @@ import (
 // What is deleted over the http server, by the listing, by a WebDAV client or
 // by S3, is moved to general.baseFolderTrash rather than removed, at the path
 // it had in the served folder, so that an administrator can restore it from
-// the Trash page. FTP, SFTP and TFTP delete for good, as they always did. With
-// the folder empty there is no trash, and the http server deletes for good as
-// well.
+// the Trash page. SMB does the same (see internal/smb); FTP, SFTP and TFTP
+// delete for good, as they always did. With the folder empty there is no
+// trash, and the http server deletes for good as well.
 //
 // Deleting a path again replaces what the trash held for it: a file replaces
 // a file, and a folder is merged into the folder that is there, its files

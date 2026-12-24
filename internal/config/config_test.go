@@ -122,10 +122,10 @@ func TestRegistryKeysOfHTTPServicesAreNotRead(t *testing.T) {
 func TestTheDefaultsServeHTTPOnLocalhostOnly(t *testing.T) {
 	cfg := Default()
 	if !cfg.HTTP.Enabled || cfg.FTP.Enabled || cfg.FTPS.Enabled || cfg.SFTP.Enabled ||
-		cfg.HTTPS.Enabled || cfg.TFTP.Enabled {
-		t.Errorf("enabled: ftp %v ftps %v sftp %v http %v https %v tftp %v, want http alone",
+		cfg.HTTPS.Enabled || cfg.TFTP.Enabled || cfg.SMB.Enabled {
+		t.Errorf("enabled: ftp %v ftps %v sftp %v http %v https %v tftp %v smb %v, want http alone",
 			cfg.FTP.Enabled, cfg.FTPS.Enabled, cfg.SFTP.Enabled, cfg.HTTP.Enabled,
-			cfg.HTTPS.Enabled, cfg.TFTP.Enabled)
+			cfg.HTTPS.Enabled, cfg.TFTP.Enabled, cfg.SMB.Enabled)
 	}
 	for name, got := range map[string][2]int{
 		"ftp":   {cfg.FTP.Port, 8021},
@@ -134,6 +134,7 @@ func TestTheDefaultsServeHTTPOnLocalhostOnly(t *testing.T) {
 		"http":  {cfg.HTTP.Port, 8080},
 		"https": {cfg.HTTPS.Port, 8443},
 		"tftp":  {cfg.TFTP.Port, 8069},
+		"smb":   {cfg.SMB.Port, 8445},
 	} {
 		if got[0] != got[1] {
 			t.Errorf("%s.port = %d, want %d", name, got[0], got[1])
@@ -144,6 +145,7 @@ func TestTheDefaultsServeHTTPOnLocalhostOnly(t *testing.T) {
 		"sftp": cfg.SFTP.Address,
 		"http": cfg.HTTP.Address,
 		"tftp": cfg.TFTP.Address,
+		"smb":  cfg.SMB.Address,
 	} {
 		if got != "127.0.0.1" {
 			t.Errorf("%s.address = %q, want 127.0.0.1", name, got)
@@ -351,6 +353,27 @@ func TestValidateRejectsBadConfiguration(t *testing.T) {
 			c.SFTP.Enabled = true
 			c.SFTP.Address = "nope"
 		}, "sftp.address"},
+		{"smb port", func(c *Config) { c.SMB.Enabled = true; c.SMB.Port = 0 }, "smb.port"},
+		{"smb bind address", func(c *Config) { c.SMB.Enabled = true; c.SMB.Address = "nope" }, "smb.address"},
+		{"smb connections", func(c *Config) { c.SMB.Enabled = true; c.SMB.MaxConnections = 0 }, "smb.maxConnections"},
+		{"smb name", func(c *Config) { c.SMB.Enabled = true; c.SMB.Name = strings.Repeat("x", 64) }, "smb.name"},
+		{"smb share name", smbShares(SMBShare{Name: "a/b", Folder: "/"}), "smb.shares[0]"},
+		{"smb share that is the pipe", smbShares(SMBShare{Name: "ipc$", Folder: "/"}), "smb.shares[0]"},
+		{"smb share without a name", smbShares(SMBShare{Folder: "/"}), "smb.shares[0]"},
+		{"smb share twice", smbShares(SMBShare{Name: "a", Folder: "/"}, SMBShare{Name: "A", Folder: "/"}), "configured twice"},
+		{"smb share of a relative folder", smbShares(SMBShare{Name: "a", Folder: "music"}), "a path in the served folder"},
+		{"smb share outside", smbShares(SMBShare{Name: "a", Folder: "/../etc"}), "a path in the served folder"},
+		{"smb share of the reserved folder", smbShares(SMBShare{Name: "a", Folder: "/.go-fs/x"}), "keeps for itself"},
+		{"smb share for nobody", smbShares(SMBShare{Name: "a", Folder: "/", AllowedUsers: []string{""}}), "allowedUsers[0]"},
+		{"smb account without a password", func(c *Config) {
+			c.Users = []User{{Username: "max", SMB: true}}
+		}, "no password"},
+		{"smb accounts that differ in case", func(c *Config) {
+			c.Users = []User{{Username: "max", Password: "x", SMB: true}, {Username: "Max", Password: "x", SMB: true}}
+		}, "upper from lower case"},
+		{"smb account whose name is no share", func(c *Config) {
+			c.Users = []User{{Username: "a:b", Password: "x", SMB: true, Basefolder: folder}}
+		}, "makes a share of its name"},
 		{"duplicate account", func(c *Config) {
 			c.Users = []User{{Username: "john", FTP: true}, {Username: "john", FTP: true}}
 		}, "configured twice"},
@@ -528,7 +551,14 @@ func TestValidateAcceptsAccountsAsTheyAreMeant(t *testing.T) {
 		// an s3 account needs no http, and the same name may be on both
 		{Username: "s3keys", Password: "x", S3: true},
 		{Username: "both", Password: "x", HTTP: true, S3: true},
+		// the same name in another case is another account where it is not
+		// an smb one, and a base folder of its own is a share by the name
+		{Username: "smbonly", Password: "x", SMB: true, Basefolder: folder},
+		{Username: "SMBonly", Password: "x"},
 	}
+	// a share of a folder that is not there (any more) is no mistake
+	cfg.SMB.Enabled = true
+	cfg.SMB.Shares = []SMBShare{{Name: "Müsic $1", Folder: "/gone", AllowedUsers: []string{"nobody"}}}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -537,6 +567,9 @@ func TestValidateAcceptsAccountsAsTheyAreMeant(t *testing.T) {
 	}
 	if got := cfg.SFTPUsers(); len(got) != 2 || got[0].Username != "keys" {
 		t.Errorf("SFTPUsers = %v", names(got))
+	}
+	if got := cfg.SMBUsers(); len(got) != 1 || got[0].Username != "smbonly" {
+		t.Errorf("SMBUsers = %v", names(got))
 	}
 	if got := cfg.HTTPUsers(); len(got) != 3 || got[0].Username != "john" || got[1].Username != "root" {
 		t.Errorf("HTTPUsers = %v", names(got))
@@ -590,6 +623,7 @@ func TestTemplateRoundTrips(t *testing.T) {
 		"sftp": cfg.SFTP.Basefolder,
 		"http": cfg.HTTP.Basefolder,
 		"tftp": cfg.TFTP.Basefolder,
+		"smb":  cfg.SMB.Basefolder,
 	} {
 		if filepath.Clean(got) != folder {
 			t.Errorf("%s serves %q, want general.baseFolderFiles %q", name, got, folder)
@@ -734,6 +768,7 @@ enabled = true
 		"sftp": cfg.SFTP.Basefolder,
 		"http": cfg.HTTP.Basefolder,
 		"tftp": cfg.TFTP.Basefolder,
+		"smb":  cfg.SMB.Basefolder,
 	} {
 		if got != shared {
 			t.Errorf("%s serves %q, want general.baseFolderFiles %q", name, got, shared)
@@ -1353,4 +1388,8 @@ func TestTheFlatHTTPKeysAreRead(t *testing.T) {
 		again.HTTP.MaxConnections != 7 {
 		t.Errorf("the written file reads back as %+v (%v):\n%s", again.HTTP, err, data)
 	}
+}
+
+func smbShares(shares ...SMBShare) func(*Config) {
+	return func(c *Config) { c.SMB.Shares = shares }
 }

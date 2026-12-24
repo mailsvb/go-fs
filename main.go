@@ -1,4 +1,4 @@
-// Command go-fs serves FTP, FTPS, SFTP, HTTP, HTTPS and TFTP from a single
+// Command go-fs serves FTP, FTPS, SFTP, SMB, HTTP, HTTPS and TFTP from a single
 // configuration file.
 package main
 

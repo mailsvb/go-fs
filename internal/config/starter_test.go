@@ -73,7 +73,7 @@ func TestTheStarterOfTheImageListensOnAllInterfaces(t *testing.T) {
 	}
 	for name, address := range map[string]string{
 		"ftp": cfg.FTP.Address, "sftp": cfg.SFTP.Address, "http": cfg.HTTP.Address,
-		"tftp": cfg.TFTP.Address,
+		"tftp": cfg.TFTP.Address, "smb": cfg.SMB.Address,
 	} {
 		if address != "" {
 			t.Errorf("%s.address of the image's starter is %q, want all interfaces", name, address)

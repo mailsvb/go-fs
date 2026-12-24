@@ -22,7 +22,7 @@ func TestSchemaCoversTheWholeFile(t *testing.T) {
 	for _, section := range schema.Sections {
 		sections[section.Key] = section
 	}
-	for _, name := range []string{"general", "users", "tokens", "ftp", "ftps", "sftp", "http", "https", "tftp", "servers"} {
+	for _, name := range []string{"general", "users", "tokens", "ftp", "ftps", "sftp", "http", "https", "tftp", "smb", "servers"} {
 		if _, ok := sections[name]; !ok {
 			t.Errorf("the schema has no %s section", name)
 		}
@@ -32,7 +32,7 @@ func TestSchemaCoversTheWholeFile(t *testing.T) {
 			len(sections), reflect.TypeOf(config.Config{}).NumField())
 	}
 
-	tables := map[string]int{"ftp": 0, "sftp": 0, "http": 0, "general": 1, "users": 1, "tokens": 1, "servers": 1}
+	tables := map[string]int{"ftp": 0, "sftp": 0, "smb": 1, "http": 0, "general": 1, "users": 1, "tokens": 1, "servers": 1}
 	for name, want := range tables {
 		if got := len(sections[name].Tables); got != want {
 			t.Errorf("%s has %d repeated tables, want %d", name, got, want)
@@ -78,6 +78,7 @@ func TestSummaryFields(t *testing.T) {
 		"users.users.username":            true,
 		"users.users.ftp":                 true,
 		"users.users.sftp":                true,
+		"users.users.smb":                 true,
 		"users.users.http":                true,
 		"users.users.isAdmin":             true,
 		"users.users.s3":                  true,
@@ -174,7 +175,7 @@ func TestHelpComesFromTheFile(t *testing.T) {
 	}
 	// one comment above several keys: every one of them carries it, so that
 	// the page shows the help icon on each
-	for _, key := range []string{"users.users.sftp", "users.users.http"} {
+	for _, key := range []string{"users.users.sftp", "users.users.smb", "users.users.http"} {
 		if help[key] == "" || help[key] != help["users.users.ftp"] {
 			t.Errorf("%s help is %q, want that of users.ftp %q", key, help[key], help["users.users.ftp"])
 		}

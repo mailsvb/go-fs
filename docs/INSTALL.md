@@ -161,7 +161,7 @@ to keep its old owner. Once go-fs runs from the moved file, the volume
 `go-fs-config` can go.
 
 A server other than HTTP also needs its port published once it is switched
-on: `-p 8443:8443`, `-p 8022:8022`, `-p 8069:8069/udp` and so on. Passive FTP
+on: `-p 8443:8443`, `-p 8022:8022`, `-p 445:8445`, `-p 8069:8069/udp` and so on. Passive FTP
 needs the whole range, `-p 1024-1034:1024-1034` by default, and
 `ftp.passiveAddress` set to the address of the host, since the container's own
 is not one a client can reach. Finding Sonos speakers and announcing the

@@ -19,7 +19,7 @@ ARG YTDLP_VERSION=2026.12.12
 ARG VERSION=dev
 
 LABEL org.opencontainers.image.title="go-fs" \
-      org.opencontainers.image.description="FTP, FTPS, SFTP, HTTP, HTTPS, an S3 compatible API and TFTP in a single binary" \
+      org.opencontainers.image.description="FTP, FTPS, SFTP, SMB, HTTP, HTTPS, an S3 compatible API and TFTP in a single binary" \
       org.opencontainers.image.source="https://github.com/mailsvb/go-fs" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="${VERSION}" \
@@ -66,6 +66,6 @@ USER go-fs
 VOLUME ["/var/lib/go-fs"]
 # http, https, ftp, ftps, sftp and tftp at the ports of the configuration;
 # only http is switched on
-EXPOSE 8080 8443 8021 8990 8022 8069/udp
+EXPOSE 8080 8443 8021 8990 8022 8445 8069/udp
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/usr/bin/go-fs-entrypoint"]

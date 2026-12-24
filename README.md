@@ -2,16 +2,16 @@
 
 **Every file protocol, one folder, one binary.**
 
-go-fs serves one folder over FTP and FTPS, SFTP, HTTP and HTTPS, WebDAV, an
-S3 compatible API and TFTP, with one list of accounts across all of them. It
+go-fs serves one folder over FTP and FTPS, SFTP, SMB, HTTP and HTTPS, WebDAV,
+an S3 compatible API and TFTP, with one list of accounts across all of them. It
 is a single statically linked Go binary, configured from one TOML file that
 reloads without dropping a connection, and edited from a web interface the
 HTTP server serves to its admins.
 
 ## Why go-fs
 
-- **One tree, every client.** FTP, SFTP, HTTP, WebDAV, S3 and TFTP all see the
-  same files. An account is set up once, with one password, and lists the
+- **One tree, every client.** FTP, SFTP, SMB, HTTP, WebDAV, S3 and TFTP all
+  see the same files, in the Files app of an iPhone, Finder and Explorer too. An account is set up once, with one password, and lists the
   protocols it may use. Writes over HTTP and S3 can be made conditional
   on an ETag and replace the file atomically, so programs that keep one file
   in step cannot overwrite each other.
@@ -89,7 +89,7 @@ or on the admin page. Every key is explained in
 | --- | --- |
 | [Install and run](docs/INSTALL.md) | rpm, msi, command line flags, persistent data, self-update |
 | [Configuration](docs/CONFIGURATION.md) | folders, reloading, accounts, admin interface, defaults, TLS |
-| [Protocols](docs/PROTOCOLS.md) | FTP, SFTP, HTTP, WebDAV, bearer tokens, S3, TFTP, supported standards |
+| [Protocols](docs/PROTOCOLS.md) | FTP, SFTP, SMB, HTTP, WebDAV, bearer tokens, S3, TFTP, supported standards |
 | [Container registry](docs/REGISTRY.md) | pushing and pulling images, multi-platform tags |
 | [Repositories](docs/REPOSITORIES.md) | rpm and F-Droid repositories, Jellyfin and OpenSubsonic music libraries, radio repositories and the Radio page |
 | [Home Assistant](docs/HOMEASSISTANT.md) | the go-fs card: radio and music on Sonos speakers, controlling the speakers, the API |
