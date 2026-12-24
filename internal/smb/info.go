@@ -371,6 +371,9 @@ func (r *request) setTimes(o *open, data []byte) status {
 	if err := logging.Chtimes(r.log, target.Path, accessed, modified); err != nil {
 		return r.failed(target.Virtual, err)
 	}
+	if set {
+		o.modified = modified
+	}
 	return statusSuccess
 }
 

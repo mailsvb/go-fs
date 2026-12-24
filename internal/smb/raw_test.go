@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -202,6 +203,18 @@ func queryBody(kind, class byte, id fileID, room uint32) []byte {
 	return append(withFile(b, id), 0)
 }
 
+func ioctlRequest(code uint32, id fileID, input []byte) []byte {
+	b := withFile(u32(u16(u16(nil, 57), 0), code), id)
+	b = u32(u32(u32(b, headerSize+56), uint32(len(input))), 0)
+	b = u32(u32(u32(u32(u32(b, 0), 0), 4096), 1), 0)
+	return append(b, input...)
+}
+
+func renameBody(id fileID, to string) []byte {
+	name := encodeText(nil, to)
+	return infoBody(infoFile, 10, id, append(u32(zeros(nil, 16), uint32(len(name))), name...))
+}
+
 func want(t *testing.T, got, wanted status) {
 	t.Helper()
 	if got != wanted {
@@ -300,9 +313,7 @@ func TestRenamedFolderKeepsOpenFiles(t *testing.T) {
 	r := f.raw(t)
 	folder, _ := r.open("one", accessDelete|accessRead, shareAll, dispositionCreate, optionFolder)
 	file, _ := r.open(`one\a`, accessWrite|accessDelete, shareAll, dispositionCreate, 0)
-	name := encodeText(nil, "two")
-	rename := append(u32(zeros(nil, 16), uint32(len(name))), name...)
-	want(t, r.ask(cmdSetInfo, infoBody(infoFile, 10, folder, rename)).state, statusSuccess)
+	want(t, r.ask(cmdSetInfo, renameBody(folder, "two")).state, statusSuccess)
 	want(t, r.ask(cmdWrite, writeBody(file, 0, []byte("x"))).state, statusSuccess)
 	want(t, r.ask(cmdSetInfo, infoBody(infoFile, 13, file, []byte{1})).state, statusSuccess)
 	want(t, r.close(file), statusSuccess)
@@ -310,9 +321,106 @@ func TestRenamedFolderKeepsOpenFiles(t *testing.T) {
 		t.Fatalf("left = %v", left)
 	}
 	// into itself it cannot go
-	name = encodeText(nil, `two\three`)
-	rename = append(u32(zeros(nil, 16), uint32(len(name))), name...)
-	want(t, r.ask(cmdSetInfo, infoBody(infoFile, 10, folder, rename)).state, statusInvalidParameter)
+	want(t, r.ask(cmdSetInfo, renameBody(folder, `two\three`)).state, statusInvalidParameter)
+}
+
+// asOnWindows has the server go by the rules of Windows, for as long as the
+// test runs. It is called before the server is started.
+func asOnWindows(t *testing.T) {
+	was := onWindows
+	onWindows = true
+	t.Cleanup(func() { onWindows = was })
+}
+
+// Windows renames no folder while a file in it is open, so the files are
+// closed for it and opened again, whoever has them open, also while they are
+// in use.
+func TestRenamedFolderOnWindows(t *testing.T) {
+	asOnWindows(t)
+	f := start(t, nil)
+	r, other := f.raw(t), f.raw(t)
+	folder, _ := r.open("0", accessDelete|accessRead, shareAll, dispositionCreate, optionFolder)
+	const rw = accessRead | accessWrite
+	a, state := other.open(`0\a`, rw, shareAll, dispositionCreate, 0)
+	want(t, state, statusSuccess)
+	b, state := other.open(`0\b`, rw, shareAll, dispositionCreate, 0)
+	want(t, state, statusSuccess)
+	want(t, other.ask(cmdWrite, writeBody(a, 0, []byte("content"))).state, statusSuccess)
+	want(t, other.ask(cmdWrite, writeBody(b, 0, []byte("content"))).state, statusSuccess)
+	before := other.sess.files[a.volatile].file
+
+	copied := make(chan status)
+	go func() {
+		defer close(copied)
+		for i := range 300 {
+			from, to := a, b
+			if i%2 == 1 {
+				from, to = b, a
+			}
+			input := u32(u32(zeros(u64(nil, from.volatile), 16), 1), 0)
+			input = u32(u32(u64(u64(input, 0), 0), 7), 0)
+			if state := other.ask(cmdIoctl, ioctlRequest(ioctlCopyChunk, to, input)).state; state != statusSuccess {
+				copied <- state
+				return
+			}
+		}
+	}()
+	name := ""
+	for i := 1; ; i++ {
+		name = strconv.Itoa(i)
+		want(t, r.ask(cmdSetInfo, renameBody(folder, name)).state, statusSuccess)
+		select {
+		case state, failed := <-copied:
+			if failed {
+				t.Fatalf("a copy failed: %v", state)
+			}
+		default:
+			continue
+		}
+		break
+	}
+	if other.sess.files[a.volatile].file == before {
+		t.Error("the file was not closed for the rename")
+	}
+	want(t, other.ask(cmdWrite, writeBody(a, 7, []byte("!"))).state, statusSuccess)
+	if got, err := os.ReadFile(filepath.Join(f.dir, name, "a")); err != nil || string(got) != "content!" {
+		t.Fatalf("%q, %v", got, err)
+	}
+}
+
+// The names macOS makes of those Windows cannot have stay as they are there.
+func TestNamesOnWindows(t *testing.T) {
+	asOnWindows(t)
+	f := start(t, nil)
+	r := f.raw(t)
+	const sent = "a\uf022b\uf029"
+	id, state := r.open(sent, accessWrite, shareAll, dispositionCreate, 0)
+	want(t, state, statusSuccess)
+	want(t, r.close(id), statusSuccess)
+	entries, err := f.mount(t, "john", "files").ReadDir("")
+	if err != nil || len(entries) != 1 || entries[0].Name() != sent {
+		t.Fatalf("entries = %v, %v", entries, err)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, sent)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A copy sets the time of the original and closes the file, which keeps it.
+func TestAGivenTimeIsKept(t *testing.T) {
+	f := start(t, nil)
+	r := f.raw(t)
+	stamp := time.Date(2020, 2, 3, 4, 5, 6, 0, time.UTC)
+	id, _ := r.open("a", accessWrite|accessWriteAttr, shareAll, dispositionCreate, 0)
+	want(t, r.ask(cmdWrite, writeBody(id, 0, []byte("one"))).state, statusSuccess)
+	times := zeros(u64(zeros(nil, 16), filetime(stamp)), 16)
+	want(t, r.ask(cmdSetInfo, infoBody(infoFile, 4, id, times)).state, statusSuccess)
+	want(t, r.ask(cmdWrite, writeBody(id, 3, []byte("two"))).state, statusSuccess)
+	want(t, r.close(id), statusSuccess)
+	info, err := os.Stat(filepath.Join(f.dir, "a"))
+	if err != nil || !info.ModTime().Equal(stamp) || info.Size() != 6 {
+		t.Fatalf("%v, %v", info, err)
+	}
 }
 
 func changesOf(t *testing.T, a answer) (list []change) {
@@ -466,12 +574,7 @@ func FuzzRequest(f *testing.F) {
 	text := encodeText(nil, "*")
 	list := withFile(u32(append(u16(nil, 33), listIDBoth, 0), 0), id)
 	list = append(u32(u16(u16(list, headerSize+32), uint16(len(text))), 4096), text...)
-	ioctl := func(code uint32, input []byte) []byte {
-		b := withFile(u32(u16(u16(nil, 57), 0), code), id)
-		b = u32(u32(u32(b, headerSize+56), uint32(len(input))), 0)
-		b = u32(u32(u32(u32(u32(b, 0), 0), 4096), 1), 0)
-		return append(b, input...)
-	}
+	ioctl := func(code uint32, input []byte) []byte { return ioctlRequest(code, id, input) }
 	for command, bodies := range map[uint16][][]byte{
 		cmdNegotiate:      {append(zeros(u16(u16(nil, 36), 1), 32), 0x11, 3)},
 		cmdSessionSetup:   {append(zeros(u16(nil, 25), 22), spnegoOffer()...)},

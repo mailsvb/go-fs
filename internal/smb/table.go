@@ -50,7 +50,9 @@ type open struct {
 
 	began       time.Time
 	read, wrote atomic.Int64
-	failed      error
+	// modified is the time the client gave the file, zero when it gave none.
+	modified time.Time
+	failed   error
 
 	pipe    *pipe
 	listing *listing

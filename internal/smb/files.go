@@ -1,12 +1,14 @@
 package smb
 
 import (
+	"cmp"
 	"errors"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -558,6 +560,12 @@ func (s *session) closeOpen(o *open) {
 	o.fileMu.Unlock()
 
 	target := server.files.at(o)
+	if o.wrote.Load() > 0 && !o.modified.IsZero() {
+		// The time a client gave the file is the one it keeps, whatever was
+		// written before or after; Windows puts in that of the last write
+		// when the file is closed.
+		err = errors.Join(err, logging.Chtimes(s.log, target.Path, time.Time{}, o.modified))
+	}
 	o.record(target, errors.Join(o.failed, err))
 	if o.wrote.Load() > 0 {
 		server.watch.changed(target.Path, changeModified)
@@ -844,8 +852,8 @@ func (r *request) rename(o *open, to string, replace bool) status {
 		}
 	}
 	reopen := func() {}
-	if runtime.GOOS == "windows" {
-		reopen = o.node.release()
+	if onWindows {
+		reopen = table.release(oldKey)
 	}
 	err = logging.Rename(r.log, from.Path, target.Path)
 	if err == nil {
@@ -860,11 +868,24 @@ func (r *request) rename(o *open, to string, replace bool) status {
 	return statusSuccess
 }
 
-// release closes a file for everyone who has it open, which Windows needs for
-// it to be renamed, and returns what opens it again.
-func (n *node) release() func() {
-	var held []*open
-	for o := range n.opens {
+// before is the order in which the files of several opens are locked, so that
+// no two that do so wait for each other.
+func (o *open) before(other *open) int {
+	return cmp.Or(cmp.Compare(o.sess.id, other.sess.id), cmp.Compare(o.id, other.id))
+}
+
+// release closes a file, or all the files in a folder, for everyone who has
+// them open, and returns what opens them again. Windows renames neither while
+// one of them is open. The table is locked, and stays so until then.
+func (t *fileTable) release(key string) func() {
+	var opens, held []*open
+	for other, n := range t.nodes {
+		if other == key || strings.HasPrefix(other, key+string(os.PathSeparator)) {
+			opens = slices.AppendSeq(opens, maps.Keys(n.opens))
+		}
+	}
+	slices.SortFunc(opens, (*open).before)
+	for _, o := range opens {
 		o.fileMu.Lock()
 		if o.file == nil {
 			o.fileMu.Unlock()

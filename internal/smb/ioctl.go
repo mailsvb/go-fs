@@ -159,11 +159,15 @@ func (r *request) copyChunks(to *open, input []byte) (status, []byte) {
 		}
 	}
 
-	from.fileMu.RLock()
-	defer from.fileMu.RUnlock()
-	if to != from {
-		to.fileMu.RLock()
-		defer to.fileMu.RUnlock()
+	first, second := from, to
+	if to.before(from) < 0 {
+		first, second = to, from
+	}
+	first.fileMu.RLock()
+	defer first.fileMu.RUnlock()
+	if second != first {
+		second.fileMu.RLock()
+		defer second.fileMu.RUnlock()
 	}
 	if from.file == nil || to.file == nil {
 		return statusFileClosed, nil

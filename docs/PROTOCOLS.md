@@ -232,7 +232,8 @@ be read on the way. SMB 1 is never spoken.
   after. It cannot change it later.
 - **Case does not matter in a name**, on a filesystem that tells it apart too.
   Characters Windows does not allow, such as `:` and `?`, are shown the way
-  macOS stores them on such a share.
+  macOS stores them on such a share. With go-fs on Windows, which cannot have
+  them in a name, the file is stored with the substitutes macOS sends.
 - **macOS keeps extended attributes in files that begin with `._`**, as over
   WebDAV, since the server offers no alternate data streams.
 - **Locks hold among SMB clients**, not against WebDAV or the other servers.

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -34,7 +35,8 @@ func decodeText(b []byte) string {
 // or end with a dot or a space. macOS sends those as characters of the private
 // use area, the mapping of Services for Macintosh, and shows them as what they
 // stand for; Windows and Linux show a placeholder, and open the file all the
-// same.
+// same. A server on Windows keeps them on its disk as they were sent, which is
+// what Windows does itself, since its own names cannot hold the plain ones.
 var toPrivate = map[rune]rune{
 	'"': 0xF020, '*': 0xF021, ':': 0xF022, '<': 0xF023, '>': 0xF024, '?': 0xF025, '\\': 0xF026, '|': 0xF027,
 }
@@ -72,8 +74,14 @@ func wireName(name string) string {
 	return string(mapped)
 }
 
+// onWindows says that the disk has the rules of Windows. The tests change it.
+var onWindows = runtime.GOOS == "windows"
+
 // diskName is the name a client means, as it is on disk.
 func diskName(name string) string {
+	if onWindows {
+		return name
+	}
 	return strings.Map(func(r rune) rune {
 		if plain, ok := fromPrivate[r]; ok {
 			return plain
