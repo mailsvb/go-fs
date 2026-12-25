@@ -1,10 +1,10 @@
 package smb
 
 import (
-	"cmp"
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mailsvb/go-fs/internal/logging"
+	"github.com/mailsvb/go-fs/internal/streams"
 	"github.com/mailsvb/go-fs/internal/trash"
 	"github.com/mailsvb/go-fs/internal/vfs"
 )
@@ -182,7 +183,15 @@ func (r *request) create() (status, []byte) {
 		// an earlier version of the file, of which none are kept
 		return statusObjectNameNotFound, nil
 	}
-	virtual, err := virtualPath(name)
+	path, stream := name, ""
+	var err error
+	if r.tree.keepsStreams() {
+		path, stream, err = splitStream(name)
+	}
+	virtual := ""
+	if err == nil {
+		virtual, err = virtualPath(path)
+	}
 	if err != nil {
 		r.log.Debug("smb name refused", "path", name, "error", err)
 		if errors.Is(err, errStream) && (disposition == dispositionOpen || disposition == dispositionOverwrite) {
@@ -196,8 +205,12 @@ func (r *request) create() (status, []byte) {
 		return statusAccessDenied, nil
 	}
 
-	o := &open{sess: r.sess, tree: r.tree, target: target, share: share, began: time.Now()}
-	info, action, state := r.openTarget(o, desired, disposition, options)
+	o := &open{sess: r.sess, tree: r.tree, target: target, stream: stream, share: share, began: time.Now()}
+	opening := r.openTarget
+	if stream != "" {
+		opening = r.openStream
+	}
+	info, action, state := opening(o, desired, disposition, options)
 	if state != statusSuccess {
 		return state, nil
 	}
@@ -208,14 +221,14 @@ func (r *request) create() (status, []byte) {
 		r.c.openFiles.Add(1)
 	}
 	r.chain.file, r.chain.has = fileID{o.id, o.id}, true
-	if o.created {
+	if o.created && o.stream == "" {
 		r.c.server.watch.changed(target.Path, changeAdded)
 		if o.isDir {
 			r.log.Info("smb mkdir", "folder", target.Virtual, "share", r.tree.name)
 		}
 	}
 
-	d := describe(info, target)
+	d := o.describe(info, target)
 	b := append(u16(nil, 89), 0, 0)
 	b = u32(b, action)
 	b = d.appendTimes(b)
@@ -338,8 +351,12 @@ func (r *request) openTarget(o *open, desired, disposition, options uint32) (os.
 		if disposition == dispositionSupersede {
 			action = actionSuperseded
 		}
-		// what is in it from here on is this client's own
+		// what is in it from here on is this client's own, and the streams
+		// went with what was in it before
 		o.fillable = true
+		if r.tree.keepsStreams() {
+			logging.FileOp(r.log, "clear streams", target.Path, streams.Clear(target.Path))
+		}
 		if info, err = o.file.Stat(); err != nil {
 			_ = o.file.Close()
 			return nil, 0, r.failed(target.Virtual, err)
@@ -492,6 +509,9 @@ func (r *request) maximal(o *open, d description) uint32 {
 	if o.isDir {
 		return r.tree.grant.folderAccess()
 	}
+	if o.stream != "" {
+		return r.tree.grant.streamAccess(d.size == 0) | o.access
+	}
 	return r.tree.grant.fileAccess(d.size == 0) | o.access
 }
 
@@ -526,7 +546,7 @@ func (r *request) closeFile() (status, []byte) {
 		if err != nil {
 			b = zeros(b, 58)
 		} else {
-			d := describe(info, target)
+			d := o.describe(info, target)
 			b = zeros(u16(b, wantsAttributes), 4)
 			b = d.appendTimes(b)
 			b = u64(u64(b, d.allocated), d.size)
@@ -580,6 +600,11 @@ func (s *session) closeOpen(o *open) {
 func (o *open) record(target vfs.Target, err error) {
 	log := o.sess.log.With("file", target.Virtual, "share", o.tree.name)
 	took := time.Since(o.began).Round(time.Millisecond)
+	if o.stream != "" {
+		// a part of what a client keeps with a file rather than a transfer
+		log.Debug("smb stream closed", "stream", o.stream, "read", o.read.Load(), "wrote", o.wrote.Load(), "took", took, "error", err)
+		return
+	}
 	if wrote := o.wrote.Load(); wrote > 0 || o.created && !o.isDir {
 		if err != nil {
 			log.Warn("smb upload failed", "bytes", wrote, "took", took, "error", err)
@@ -604,6 +629,14 @@ func (o *open) record(target vfs.Target, err error) {
 func (s *session) discard(o *open, target vfs.Target) {
 	server := s.conn.server
 	log := s.log.With("share", o.tree.name)
+	if o.stream != "" {
+		err := streams.Remove(target.Path, o.stream)
+		logging.FileOp(log, "remove stream", target.Path, err, slog.String("stream", o.stream))
+		if err == nil {
+			server.watch.changed(target.Path, changeModified)
+		}
+		return
+	}
 	info, err := logging.Lstat(log, target.Path)
 	if err != nil {
 		log.Debug("smb delete found nothing to delete", "file", target.Virtual, "error", err)
@@ -686,12 +719,7 @@ func (r *request) read() (status, []byte) {
 	b := append(u16(make([]byte, 0, 16+length), 17), headerSize+16, 0)
 	b = zeros(b, 12)[:16+length]
 	at := r.c.server.files.at(o).Virtual
-	o.fileMu.RLock()
-	defer o.fileMu.RUnlock()
-	if o.file == nil {
-		return statusFileClosed, nil
-	}
-	n, err := o.file.ReadAt(b[16:], int64(offset))
+	n, err := r.c.server.files.readAt(o, b[16:], int64(offset))
 	if err != nil && !errors.Is(err, io.EOF) {
 		o.failed = err
 		return r.failed(at, err), nil
@@ -742,11 +770,11 @@ func (r *request) write() (status, []byte) {
 	}
 	if offset == ^uint64(0) {
 		// at the end, wherever that is
-		info, err := os.Stat(r.c.server.files.at(o).Path)
+		size, err := r.c.server.files.size(o)
 		if err != nil {
 			return r.failed("", err), nil
 		}
-		offset = uint64(info.Size())
+		offset = uint64(size)
 	}
 	if offset > 1<<63-1-maxTransfer {
 		return statusInvalidParameter, nil
@@ -755,12 +783,7 @@ func (r *request) write() (status, []byte) {
 		return statusFileLockConflict, nil
 	}
 	at := r.c.server.files.at(o).Virtual
-	o.fileMu.RLock()
-	defer o.fileMu.RUnlock()
-	if o.file == nil {
-		return statusFileClosed, nil
-	}
-	n, err := o.file.WriteAt(data, int64(offset))
+	n, err := r.c.server.files.writeAt(o, data, int64(offset))
 	o.wrote.Add(int64(n))
 	if err != nil {
 		o.failed = err
@@ -787,12 +810,7 @@ func (r *request) truncate(o *open, size uint64) status {
 		return statusInvalidParameter
 	}
 	at := r.c.server.files.at(o).Virtual
-	o.fileMu.RLock()
-	defer o.fileMu.RUnlock()
-	if o.file == nil {
-		return statusFileClosed
-	}
-	if err := o.file.Truncate(int64(size)); err != nil {
+	if err := r.c.server.files.truncate(o, int64(size)); err != nil {
 		return r.failed(at, err)
 	}
 	r.log.Debug("smb truncate", "file", at, "size", size)
@@ -802,6 +820,9 @@ func (r *request) truncate(o *open, size uint64) status {
 // rename gives a file or a folder another name, or another folder.
 func (r *request) rename(o *open, to string, replace bool) status {
 	g, table := r.tree.grant, r.c.server.files
+	if o.stream != "" {
+		return statusNotSupported
+	}
 	virtual, err := virtualPath(to)
 	if err != nil {
 		return statusObjectNameInvalid
@@ -868,15 +889,11 @@ func (r *request) rename(o *open, to string, replace bool) status {
 	return statusSuccess
 }
 
-// before is the order in which the files of several opens are locked, so that
-// no two that do so wait for each other.
-func (o *open) before(other *open) int {
-	return cmp.Or(cmp.Compare(o.sess.id, other.sess.id), cmp.Compare(o.id, other.id))
-}
-
 // release closes a file, or all the files in a folder, for everyone who has
 // them open, and returns what opens them again. Windows renames neither while
-// one of them is open. The table is locked, and stays so until then.
+// one of them is open. The table is locked, and stays so until then. Whoever
+// reads or writes locks one file at a time, so nobody waits for another of
+// these with one of them locked.
 func (t *fileTable) release(key string) func() {
 	var opens, held []*open
 	for other, n := range t.nodes {
@@ -884,7 +901,6 @@ func (t *fileTable) release(key string) func() {
 			opens = slices.AppendSeq(opens, maps.Keys(n.opens))
 		}
 	}
-	slices.SortFunc(opens, (*open).before)
 	for _, o := range opens {
 		o.fileMu.Lock()
 		if o.file == nil {

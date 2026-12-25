@@ -234,8 +234,17 @@ be read on the way. SMB 1 is never spoken.
   Characters Windows does not allow, such as `:` and `?`, are shown the way
   macOS stores them on such a share. With go-fs on Windows, which cannot have
   them in a name, the file is stored with the substitutes macOS sends.
-- **macOS keeps extended attributes in files that begin with `._`**, as over
-  WebDAV, since the server offers no alternate data streams.
+- **Tags and the like stay with their file.** macOS and iOS keep them in named
+  streams, which go-fs stores as extended attributes (`user.DosStream.…`). The
+  filesystem limits their size: about 16 KB each on btrfs, 4 KB for all of a
+  file on ext4. A Mac file with a larger resource fork, such as an old custom
+  icon, cannot be copied whole.
+- **The Files app of iOS 18 and later writes only to a share with named
+  streams**, and shows any other as read-only. That is every share when go-fs
+  runs on Windows, and one on a disk without extended attributes. There, macOS
+  keeps what it would put in streams in files that begin with `._`, as over
+  WebDAV. After an update from go-fs 0.30.0 or earlier, remove the server in
+  the Files app and add it again.
 - **Locks hold among SMB clients**, not against WebDAV or the other servers.
 - Time Machine, Active Directory logins, durable handles and leases are not
   supported.
@@ -694,8 +703,8 @@ point out of the base folder.
 SPNEGO: signing with HMAC-SHA256 and AES-CMAC, encryption with AES-128 and
 AES-256 in GCM and CCM, preauthentication integrity, reads and writes of up to
 1 MB, compound requests, share modes, byte range locks, change notification,
-server-side copy, and the list of shares over `srvsvc`. Not implemented are
-SMB 1, Kerberos, guest logins, alternate data streams, oplocks and leases,
+server-side copy, named streams on Linux and macOS, and the list of shares over
+`srvsvc`. Not implemented are SMB 1, Kerberos, guest logins, oplocks and leases,
 durable handles, multichannel, compression, and changing who may access a file.
 
 **HTTP** — `GET` for downloads and a browsable listing, `PUT` for

@@ -175,6 +175,8 @@ func statusOf(err error) status {
 		return statusObjectNameInvalid
 	case errors.Is(err, fs.ErrClosed):
 		return statusFileClosed
+	case errors.Is(err, errors.ErrUnsupported):
+		return statusNotSupported
 	}
 	return statusIODeviceError
 }

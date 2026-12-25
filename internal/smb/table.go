@@ -27,6 +27,9 @@ type open struct {
 	sess  *session
 	tree  *tree
 	isDir bool
+	// stream is the name of the stream of the target that is open, "" for the
+	// target itself. One of a folder is no folder.
+	stream string
 	// access is what the client was granted, and share what it lets others
 	// do to the file meanwhile.
 	access, share uint32
@@ -201,7 +204,7 @@ func (t *fileTable) moved(root *vfs.Root, from, to vfs.Target, oldKey, newKey st
 	separator := string(os.PathSeparator)
 	var changed []*node
 	for key, n := range t.nodes {
-		if key != oldKey && !strings.HasPrefix(key, oldKey+separator) {
+		if key != oldKey && !strings.HasPrefix(key, oldKey+separator) && !strings.HasPrefix(key, streamKey(oldKey, "")) {
 			continue
 		}
 		delete(t.nodes, key)

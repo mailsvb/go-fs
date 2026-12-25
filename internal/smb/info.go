@@ -102,7 +102,7 @@ func (r *request) queryInfo() (status, []byte) {
 		if err != nil {
 			return r.failed(target.Virtual, err), nil
 		}
-		b := securityDescriptor(le.Uint32(r.body[16:]), r.maximal(o, describe(info, target)))
+		b := securityDescriptor(le.Uint32(r.body[16:]), r.maximal(o, o.describe(info, target)))
 		if uint32(len(b)) > room {
 			r.errorData = u32(nil, uint32(len(b)))
 			return statusBufferTooSmall, nil
@@ -140,7 +140,7 @@ func (r *request) fileInfo(o *open, class byte, room uint32) (status, []byte) {
 	if err != nil {
 		return r.failed(target.Virtual, err), nil
 	}
-	d := describe(info, target)
+	d := o.describe(info, target)
 	table.mu.Lock()
 	doomed := o.node.doomed || o.deleteOnClose
 	table.mu.Unlock()
@@ -156,6 +156,9 @@ func (r *request) fileInfo(o *open, class byte, room uint32) (status, []byte) {
 			parts = append(parts, wireName(part))
 		}
 		text := encodeText(nil, prefix+strings.Join(parts, `\`))
+		if o.stream != "" {
+			text = encodeText(text, ":"+o.stream)
+		}
 		return append(u32(b, uint32(len(text))), text...)
 	}
 	var b []byte
@@ -181,11 +184,12 @@ func (r *request) fileInfo(o *open, class byte, room uint32) (status, []byte) {
 		b = u32(u32(u64(b, 0), 0), 0)
 		b = name(b, `\`)
 		least = 100
-	case 22: // FileStreamInformation: the content, which is all there is
-		if !o.isDir {
-			text := encodeText(nil, "::$DATA")
-			b = u32(u32(nil, 0), uint32(len(text)))
-			b = append(u64(u64(b, d.size), d.allocated), text...)
+	case 22: // FileStreamInformation
+		of := describe(info, target)
+		if b, err = streamList(target.Path, of, info.IsDir()); err != nil {
+			return r.failed(target.Virtual, err), nil
+		}
+		if len(b) > 0 {
 			least = 24
 		}
 	case 28: // FileCompressionInformation
@@ -235,10 +239,14 @@ func (r *request) filesystemInfo(o *open, class byte, room uint32) (status, []by
 	case 4: // FileFsDeviceInformation: a disk, which is there
 		b = u32(u32(nil, 7), 0x20)
 	case 5: // FileFsAttributeInformation
-		const keepsCase, unicode = 2, 4
+		const keepsCase, unicode, namedStreams = 2, 4, 0x00040000
+		features := uint32(keepsCase | unicode)
+		if o.tree.keepsStreams() {
+			features |= namedStreams
+		}
 		// the name by which Windows tells what to expect of a filesystem
 		text := encodeText(nil, "NTFS")
-		b = u32(u32(nil, keepsCase|unicode), 255)
+		b = u32(u32(nil, features), 255)
 		b = append(u32(b, uint32(len(text))), text...)
 		least = 12
 	case 7: // FileFsFullSizeInformation
@@ -332,11 +340,11 @@ func (r *request) setFileInfo(o *open, class byte, data []byte) status {
 	case 19: // FileAllocationInformation
 		// room is not set aside, but less of it than there is cuts the file
 		size := le.Uint64(data)
-		info, err := os.Stat(r.c.server.files.at(o).Path)
+		now, err := r.c.server.files.size(o)
 		if err != nil {
 			return r.failed("", err)
 		}
-		if size >= uint64(info.Size()) {
+		if size >= uint64(now) {
 			return r.mayChange(o)
 		}
 		return r.truncate(o, size)
@@ -364,7 +372,7 @@ func (r *request) setTimes(o *open, data []byte) status {
 	if !set && accessed.IsZero() || target.IsRoot() {
 		return statusSuccess
 	}
-	if !r.tree.grant.perms.FileOverwrite && !o.created {
+	if !r.tree.grant.perms.FileOverwrite && (!o.created || o.stream != "") {
 		r.log.Debug("smb times not kept, the account lacks the right", "path", target.Virtual, "right", "allowUserFileOverwrite")
 		return statusSuccess
 	}
@@ -385,7 +393,11 @@ func (r *request) setDisposition(o *open, doomed bool) status {
 	if doomed {
 		// a file is its maker's to take back while it is being written
 		own := o.created && !o.isDir && !r.tree.grant.readOnly
-		if o.access&accessDelete == 0 || !own && !r.tree.grant.mayDelete(o.isDir) || target.IsRoot() {
+		may := r.tree.grant.mayDelete(o.isDir) && !target.IsRoot()
+		if o.stream != "" {
+			may = r.tree.grant.mayDeleteStream()
+		}
+		if o.access&accessDelete == 0 || !own && !may {
 			return r.denied(target.Virtual, missingRight(accessDelete, o.isDir))
 		}
 		if o.isDir && !isEmpty(target.Path) {

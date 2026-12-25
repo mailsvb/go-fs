@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -576,20 +577,21 @@ func FuzzRequest(f *testing.F) {
 	list = append(u32(u16(u16(list, headerSize+32), uint16(len(text))), 4096), text...)
 	ioctl := func(code uint32, input []byte) []byte { return ioctlRequest(code, id, input) }
 	for command, bodies := range map[uint16][][]byte{
-		cmdNegotiate:      {append(zeros(u16(u16(nil, 36), 1), 32), 0x11, 3)},
-		cmdSessionSetup:   {append(zeros(u16(nil, 25), 22), spnegoOffer()...)},
-		cmdTreeConnect:    {append(u16(u16(u16(u16(nil, 9), 0), headerSize+8), 2), 'a', 0)},
-		cmdCreate:         {createBody(`dir\b`, 0x80000000, 7, 3, 0), createBody("dir", 1, 7, 1, 1)},
+		cmdNegotiate:    {append(zeros(u16(u16(nil, 36), 1), 32), 0x11, 3)},
+		cmdSessionSetup: {append(zeros(u16(nil, 25), 22), spnegoOffer()...)},
+		cmdTreeConnect:  {append(u16(u16(u16(u16(nil, 9), 0), headerSize+8), 2), 'a', 0)},
+		cmdCreate: {createBody(`dir\b`, 0x80000000, 7, 3, 0), createBody("dir", 1, 7, 1, 1),
+			createBody("file:s", 0x02000000, 7, 5, 0), createBody("dir:s:$DATA", accessOwn, 7, 0, optionDeleteOnClose)},
 		cmdClose:          {withFile(u32(u16(u16(nil, 24), 1), 0), id)},
 		cmdFlush:          {withFile(zeros(u16(nil, 24), 6), id)},
 		cmdRead:           {readRequest(id, 0, 100)},
-		cmdWrite:          {writeBody(id, 0, []byte("abc")), writeBody(fileID{3, 3}, 0, []byte("abc"))},
+		cmdWrite:          {writeBody(id, 0, []byte("abc")), writeBody(fileID{4, 4}, 1, []byte("abc")), writeBody(fileID{3, 3}, 0, []byte("abc"))},
 		cmdLock:           {lockBody(id, 0, 10, 18)},
 		cmdIoctl:          {ioctl(ioctlValidate, zeros(nil, 24)), ioctl(ioctlCopyChunk, zeros(nil, 56)), ioctl(ioctlResumeKey, nil)},
 		cmdQueryDirectory: {list},
 		cmdChangeNotify:   {notifyBody(fileID{2, 2}, 100, 3)},
-		cmdQueryInfo:      {queryBody(1, 18, id, 1000), queryBody(2, 5, id, 1000), queryBody(3, 0, id, 1000)},
-		cmdSetInfo:        {infoBody(1, 13, id, []byte{1}), infoBody(1, 10, id, append(u32(zeros(nil, 16), 2), 'z', 0)), infoBody(1, 4, id, zeros(nil, 40))},
+		cmdQueryInfo:      {queryBody(1, 18, id, 1000), queryBody(1, 22, id, 1000), queryBody(1, 18, fileID{4, 4}, 1000), queryBody(2, 5, id, 1000), queryBody(3, 0, id, 1000)},
+		cmdSetInfo:        {infoBody(1, 20, fileID{4, 4}, u64(nil, 9)), infoBody(1, 13, id, []byte{1}), infoBody(1, 10, id, append(u32(zeros(nil, 16), 2), 'z', 0)), infoBody(1, 4, id, zeros(nil, 40))},
 		cmdOplockBreak:    {zeros(nil, 24)},
 	} {
 		for _, body := range bodies {
@@ -631,6 +633,7 @@ func FuzzRequest(f *testing.F) {
 		r := &rawClient{t: t, sess: sess, tree: 1}
 		for _, body := range [][]byte{
 			createBody("file", accessOwn, 7, 3, 0), createBody("", accessRead, 7, 1, 1), createBody("other", accessOwn, 7, 3, 0),
+			createBody("other:stream", accessOwn, 7, 3, 0),
 		} {
 			if err := c.process(r.message(cmdCreate, body, 0, 0), sess); err != nil {
 				t.Fatal(err)
@@ -723,10 +726,14 @@ func FuzzPipe(f *testing.F) {
 func FuzzNames(f *testing.F) {
 	f.Add(`dir\a*b?.txt`, `dir`)
 	f.Add("<.\"\uf022\uf028", "a.b.c")
+	f.Add(`dir\a:b:$DATA`, `a::$DATA`)
 	f.Fuzz(func(t *testing.T, a, b string) {
 		matches(a, b)
 		if len(a) < 100 && len(b) < 100 {
 			matches(b, a)
+		}
+		if path, stream, err := splitStream(a); err == nil && strings.ContainsAny(stream, ":/\\\x00") {
+			t.Fatalf("%q became %q and the stream %q", a, path, stream)
 		}
 		if virtual, err := virtualPath(a); err == nil && (virtual[0] != '/' || filepath.Clean(virtual) != virtual) {
 			t.Fatalf("%q became %q", a, virtual)

@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/mailsvb/go-fs/internal/logging"
+	"github.com/mailsvb/go-fs/internal/streams"
 )
 
 // mu serializes every change to the trash and its index.
@@ -259,7 +260,7 @@ func MoveTree(log *slog.Logger, src, dst string) error {
 }
 
 // copyTree copies a file, a link or a folder with everything in it, keeping
-// the modes and the modification times.
+// the modes, the modification times and the named streams.
 func copyTree(log *slog.Logger, src, dst string) error {
 	info, err := logging.Lstat(log, src)
 	if err != nil {
@@ -276,6 +277,7 @@ func copyTree(log *slog.Logger, src, dst string) error {
 		if err := logging.Mkdir(log, dst, info.Mode().Perm()); err != nil {
 			return err
 		}
+		copyStreams(log, src, dst)
 		items, err := logging.ReadDir(log, src)
 		if err != nil {
 			return err
@@ -289,6 +291,7 @@ func copyTree(log *slog.Logger, src, dst string) error {
 		if err := copyFile(log, src, dst); err != nil {
 			return err
 		}
+		copyStreams(log, src, dst)
 		if err := logging.Chmod(log, dst, info.Mode().Perm()); err != nil {
 			return err
 		}
@@ -296,6 +299,15 @@ func copyTree(log *slog.Logger, src, dst string) error {
 		return &os.PathError{Op: "copy", Path: src, Err: errors.ErrUnsupported}
 	}
 	return logging.Chtimes(log, dst, info.ModTime(), info.ModTime())
+}
+
+// copyStreams copies what clients of the SMB server keep with a file. The other
+// disk may have no place for it, which is no reason to keep the file from
+// moving.
+func copyStreams(log *slog.Logger, src, dst string) {
+	if err := streams.Copy(src, dst); err != nil && !errors.Is(err, errors.ErrUnsupported) {
+		logging.FileOp(log, "copy streams", src, err, slog.String("to", dst))
+	}
 }
 
 // copyFile copies src onto dst, which must not exist yet.

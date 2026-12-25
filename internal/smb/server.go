@@ -8,9 +8,10 @@
 // alone, as a share of its name.
 //
 // The server grants no oplocks and no leases, so a client never works on a
-// copy that someone who comes in by another protocol does not see, and it
-// offers no alternate streams: macOS keeps what it would store in them in
-// files that begin with "._", as it does over WebDAV.
+// copy that someone who comes in by another protocol does not see. The named
+// streams of a file, in which macOS and iOS keep its tags and the like, are
+// extended attributes on disk; where the disk has none, neither has the share,
+// and macOS keeps them in files that begin with "._", as it does over WebDAV.
 package smb
 
 import (

@@ -159,32 +159,19 @@ func (r *request) copyChunks(to *open, input []byte) (status, []byte) {
 		}
 	}
 
-	first, second := from, to
-	if to.before(from) < 0 {
-		first, second = to, from
-	}
-	first.fileMu.RLock()
-	defer first.fileMu.RUnlock()
-	if second != first {
-		second.fileMu.RLock()
-		defer second.fileMu.RUnlock()
-	}
-	if from.file == nil || to.file == nil {
-		return statusFileClosed, nil
-	}
 	total = 0
 	for i := range int(count) {
 		chunk := input[32+24*i:]
 		source, target, length := le.Uint64(chunk), le.Uint64(chunk[8:]), le.Uint32(chunk[16:])
 		buf := make([]byte, length)
-		if _, err := from.file.ReadAt(buf, int64(source)); err != nil {
+		if _, err := table.readAt(from, buf, int64(source)); err != nil {
 			if errors.Is(err, io.EOF) {
 				// a part the file does not have
 				return statusInvalidParameter, nil
 			}
 			return r.failed(fromAt, err), nil
 		}
-		n, err := to.file.WriteAt(buf, int64(target))
+		n, err := table.writeAt(to, buf, int64(target))
 		to.wrote.Add(int64(n))
 		if err != nil {
 			to.failed = err

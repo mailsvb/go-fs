@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf16"
+	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -97,6 +98,24 @@ var (
 	errNameInvalid = errors.New("the name is not valid")
 	errStream      = errors.New("the name is of an alternate stream")
 )
+
+// splitStream takes the name of a stream off a path a client sent, as in
+// "folder\\file:stream" and "folder\\file:stream:$DATA". The content of a file
+// is its stream without a name, and there are no kinds of streams but $DATA.
+func splitStream(sent string) (path, stream string, err error) {
+	last := strings.LastIndex(sent, `\`) + 1
+	name, stream, found := strings.Cut(sent[last:], ":")
+	if !found {
+		return sent, "", nil
+	}
+	stream, kind, typed := strings.Cut(stream, ":")
+	if typed && !strings.EqualFold(kind, "$DATA") || !typed && stream == "" ||
+		name == "" && stream == "" ||
+		strings.ContainsFunc(stream, func(r rune) bool { return r < ' ' || r == '/' || r == utf8.RuneError }) {
+		return "", "", errNameInvalid
+	}
+	return sent[:last] + name, stream, nil
+}
 
 // virtualPath turns the path a client sent, its folders separated by
 // backslashes and without one in front, into a path of the share.
